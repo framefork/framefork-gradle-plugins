@@ -131,13 +131,15 @@ publishing {
     }
 }
 
-tasks.register<Delete>("cleanAllPublications") {
+val cleanAllPublications = tasks.register<Delete>("cleanAllPublications") {
     outputs.upToDateWhen { false }
     delete(layout.buildDirectory.dir("staging-deploy"))
 }
 
-tasks.named("publish") {
-    dependsOn("cleanAllPublications")
+// The wipe has to run before every task that writes to staging. Ordered only against `publish`, it could run after some of them and delete what they wrote.
+// Selected by task name: java-gradle-plugin creates its publications so late that `repository` is still null when this block configures their tasks.
+tasks.withType<PublishToMavenRepository>().named { it.endsWith("ToStagingRepository") }.configureEach {
+    dependsOn(cleanAllPublications)
 }
 
 val functionalTestTask = tasks.register<Test>("functionalTest") {
