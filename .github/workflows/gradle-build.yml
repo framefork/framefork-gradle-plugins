@@ -27,10 +27,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Setup Java
-        uses: actions/setup-java@v6
+      - name: Set up Java and Gradle
+        uses: $/.github/actions/setup-gradle-build
         with:
-          distribution: 'temurin'
+          cache-name: build
           # Both 21 and 25 stay installed in every cell: the functional tests spawn consumer Gradle builds whose
           # Java toolchain is 21 (default) or 25 (some tests), and the suite does not enable toolchain auto-download,
           # so every needed JDK must already be present. The last entry is the default JAVA_HOME the outer Gradle
@@ -39,13 +39,6 @@ jobs:
             21
             25
             ${{ matrix.jdk }}
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          # basic: the MIT-licensed caching on the GitHub Actions cache; the default 'enhanced' loads a proprietary component under Gradle's Terms of Use
-          cache-provider: basic
-          add-job-summary-as-pr-comment: on-failure
 
       - name: Gradle toolchains info
         run: ./gradlew -q javaToolchains

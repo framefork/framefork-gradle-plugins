@@ -1,0 +1,77 @@
+name: Set up Java and Gradle for a framefork build
+description: >-
+  Installs the JDKs, restores one complete cache of the downloaded dependencies and one of the Gradle distribution, and sets up Gradle without its
+  own caching. Run it after actions/checkout.
+
+inputs:
+  java-version:
+    description: The JDKs to install, one per line. The last one is the JAVA_HOME that Gradle runs on.
+    required: true
+  cache-name:
+    description: The kind of job. Jobs that download the same dependencies share a name, and through it a cache.
+    required: true
+  extra-cache-paths:
+    description: More paths with downloaded dependencies, one per line, e.g. the modules-2 directory of a TestKit Gradle home.
+    required: false
+    default: ''
+  save-cache:
+    description: Whether a job that passed saves the caches. With 'false' it only restores them.
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Java
+      uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: ${{ inputs.java-version }}
+
+    # GitHub never changes a saved cache, so each kind of job has its own: in a shared one, the job that saves first decides what is in it.
+    # A changed key starts from the newest earlier cache. Pull requests read the default branch's caches, and only a job that passed saves one.
+    # Gradle's build cache is not here: a build that skips tasks downloads less, and would save an incomplete cache.
+    - name: Cache the Gradle distribution
+      if: inputs.save-cache == 'true'
+      uses: actions/cache@v6
+      with:
+        path: ~/.gradle/wrapper/dists
+        key: gradle-wrapper-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
+
+    - name: Cache the downloaded dependencies
+      if: inputs.save-cache == 'true'
+      uses: actions/cache@v6
+      with:
+        path: ~/.gradle/caches/modules-2
+        key: gradle-dependencies-${{ inputs.cache-name }}-${{ hashFiles('gradle/libs.versions.toml', '**/*.gradle.kts', '**/*.lockfile') }}
+        restore-keys: gradle-dependencies-${{ inputs.cache-name }}-
+
+    # GitHub finds a cache only by the exact list of its paths, so these have a cache of their own: a job without them still finds the one above.
+    - name: Cache the extra dependency paths
+      if: inputs.save-cache == 'true' && inputs.extra-cache-paths != ''
+      uses: actions/cache@v6
+      with:
+        path: ${{ inputs.extra-cache-paths }}
+        key: gradle-dependencies-extra-${{ inputs.cache-name }}-${{ hashFiles('gradle/libs.versions.toml', '**/*.gradle.kts', '**/*.lockfile') }}
+        restore-keys: gradle-dependencies-extra-${{ inputs.cache-name }}-
+
+    - name: Restore the Gradle distribution
+      if: inputs.save-cache != 'true'
+      uses: actions/cache/restore@v6
+      with:
+        path: ~/.gradle/wrapper/dists
+        key: gradle-wrapper-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
+
+    - name: Restore the downloaded dependencies
+      if: inputs.save-cache != 'true'
+      uses: actions/cache/restore@v6
+      with:
+        path: ~/.gradle/caches/modules-2
+        key: gradle-dependencies-${{ inputs.cache-name }}-${{ hashFiles('gradle/libs.versions.toml', '**/*.gradle.kts', '**/*.lockfile') }}
+        restore-keys: gradle-dependencies-${{ inputs.cache-name }}-
+
+    - name: Setup Gradle
+      uses: gradle/actions/setup-gradle@v6
+      with:
+        # external: the cache steps above do the caching; the default 'enhanced' loads a proprietary component under Gradle's Terms of Use
+        cache-provider: external
