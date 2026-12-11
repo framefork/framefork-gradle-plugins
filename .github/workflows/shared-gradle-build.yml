@@ -1,0 +1,114 @@
+name: Shared Gradle build
+
+# Called from the gradle-build.yml of other repositories; RELEASING.md shows a caller. The checks are named "<job of the caller> / JDK 21".
+on:
+  workflow_call:
+    inputs:
+      test-jdks:
+        description: The JDKs to run the tests on, as a JSON array.
+        type: string
+        default: '[17, 21, 25]'
+      build-jdk:
+        description: The JDK that Gradle and the compiler run on. Use the repository's framefork { jdkVersion }.
+        type: string
+        default: '25'
+      check-lockfiles:
+        description: Whether to check that the dependency lockfiles are fresh. For repositories with framefork { dependencyLocking = true }.
+        type: boolean
+        default: false
+      extra-cache-paths:
+        description: More paths with downloaded dependencies to cache, one per line, e.g. the modules-2 directory of a TestKit Gradle home.
+        type: string
+        default: ''
+
+env:
+  GRADLE_OPTS: "-Dorg.gradle.console=plain -Dorg.gradle.daemon=false -Dorg.gradle.logging.stacktrace=all"
+
+jobs:
+  gradle:
+    name: JDK ${{ matrix.jdk }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        jdk: ${{ fromJSON(inputs.test-jdks) }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Java and Gradle
+        uses: $/.github/actions/setup-gradle-build
+        with:
+          cache-name: build
+          extra-cache-paths: ${{ inputs.extra-cache-paths }}
+          # The convention plugin disables toolchain auto-download, so every JDK the build touches must be pre-installed:
+          # the compile toolchain (framefork { jdkVersion }) and the matrix test-runtime launcher (-Ptests.jdk.version).
+          # The last entry is the default JAVA_HOME the outer Gradle runs on: it must be >= 21 because the
+          # org.framefork.build plugin artifact requires a JVM 21+ runtime to resolve on the buildscript classpath.
+          java-version: |
+            ${{ matrix.jdk }}
+            ${{ inputs.build-jdk }}
+
+      - name: Gradle toolchains info
+        run: ./gradlew -q javaToolchains -Ptests.jdk.version=${{ matrix.jdk }}
+
+      - name: Gradle build environment info
+        run: ./gradlew -q buildEnvironment
+
+      # Compile once on the standard toolchain (jdkVersion, --release minJavaVersion), run tests on the matrix JDK.
+      # The ubuntu-24.04 runners have Docker, so Testcontainers suites run in this job too.
+      - name: Execute Gradle build
+        run: ./gradlew --continue build -Ptests.jdk.version=${{ matrix.jdk }}
+
+      # Gradle's plugin resolver drops the exception behind "Plugin [id: ...] was not found"; only --debug logs it.
+      - name: Show why plugin resolution failed
+        if: failure()
+        run: ./gradlew help --debug 2>&1 | grep -E -B2 -A8 'ModuleVersionResolveException|Received status code|Could not (GET|HEAD|get resource)' | head -200
+
+      - name: Upload Test Report
+        uses: actions/upload-artifact@v7
+        if: always() # always run even if the previous step fails
+        with:
+          name: junit-test-results-jdk${{ matrix.jdk }}
+          path: |
+            **/build/test-results/*/TEST-*.xml
+          retention-days: 1
+          overwrite: true
+
+  lockfiles:
+    name: Dependency lockfiles are fresh
+    if: inputs.check-lockfiles
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Java and Gradle
+        uses: $/.github/actions/setup-gradle-build
+        with:
+          cache-name: lockfiles
+          java-version: ${{ inputs.build-jdk }}
+
+      # strict locking already fails normal builds when a declared version is bumped above the lock; this job
+      # catches the silent remainder (declared-lower-than-locked, removed-but-still-locked) by regenerating and diffing.
+      - name: Regenerate all lockfiles
+        run: ./gradlew resolveAndLockAll --write-locks
+
+      # Gradle's plugin resolver drops the exception behind "Plugin [id: ...] was not found"; only --debug logs it.
+      - name: Show why plugin resolution failed
+        if: failure()
+        run: ./gradlew resolveAndLockAll --write-locks --debug 2>&1 | grep -E -B2 -A8 'ModuleVersionResolveException|Received status code|Could not (GET|HEAD|get resource)' | head -200
+
+      # '*.lockfile' matches at any depth, including the root settings-gradle.lockfile that '**/*.lockfile' misses
+      # git status, not git diff: a lockfile of a new module is untracked, which git diff does not see
+      - name: Verify lockfiles are up to date
+        run: |
+          changed="$(git status --porcelain --untracked-files=all -- '*.lockfile')"
+          if [ -n "$changed" ]; then
+            echo "$changed"
+            git --no-pager diff -- '*.lockfile'
+            echo "::error::The lockfiles above are not up to date. Run ./gradlew resolveAndLockAll --write-locks and commit the result."
+            exit 1
+          fi
