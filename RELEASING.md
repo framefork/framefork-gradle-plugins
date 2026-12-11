@@ -43,17 +43,6 @@ The bump is the composite action [`.github/actions/bump-snapshot-version`](.gith
 - If `main` has any other version, the action fails without changing anything: someone changed the version by hand, and you have to decide what it should be.
 - If all attempts fail, the release itself is already out; set `version=<nextVersion>-SNAPSHOT` in `gradle.properties` by hand and push it.
 
-Other framefork repositories that release the same way call the action from here, pinned to a commit SHA of this repository:
-
-```yaml
-- name: Bump to the next snapshot version
-  uses: framefork/framefork-gradle-plugins/.github/actions/bump-snapshot-version@<sha>
-  with:
-    released-version: ${{ github.event.inputs.version }}
-    next-version: ${{ github.event.inputs.nextVersion }}
-    branch: master   # that repository's default branch
-```
-
 The action pushes with the credential that `actions/checkout` persisted, so the checkout step must use a token that may push to the branch and must not set `persist-credentials: false`. Its tests are `.github/actions/bump-snapshot-version/test.sh`, which CI runs together with shellcheck.
 
 ## 2. Watch it finish
@@ -84,3 +73,35 @@ gh release edit v0.2.0 --repo framefork/framefork-gradle-plugins --notes-file RE
 ```
 
 Good notes describe **what changed for a consumer** — new or changed `framefork { }` knobs, new conventions or behavior, and anything that requires action to upgrade — not the internal commit list. See the [`v0.1.0` notes](https://github.com/framefork/framefork-gradle-plugins/releases/tag/v0.1.0) for the shape.
+
+## Releasing the other framefork repositories
+
+The release job is the reusable workflow [`.github/workflows/shared-jreleaser-release.yml`](.github/workflows/shared-jreleaser-release.yml); its header lists what a repository needs for it. Another repository calls it from its own `.github/workflows/jreleaser-release.yml`, pinned to a release tag of this repository:
+
+```yaml
+name: Release using JReleaser
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version'
+        required: true
+      nextVersion:
+        description: 'Next version after release (-SNAPSHOT will be added automatically)'
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  release:
+    uses: framefork/framefork-gradle-plugins/.github/workflows/shared-jreleaser-release.yml@<tag>
+    with:
+      version: ${{ inputs.version }}
+      next-version: ${{ inputs.nextVersion }}
+    secrets: inherit
+```
+
+The other `shared-*.yml` workflows hold the build, the dependency submission and the publishing of test results. They work the same way; their inputs are described in the files. A caller has to grant every permission that the jobs of the shared workflow ask for.
