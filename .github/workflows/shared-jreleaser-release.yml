@@ -43,7 +43,9 @@ env:
 jobs:
   release:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # JReleaser alone waits up to 50 minutes for Central to validate the artifacts, and as long again for their publication: jreleaser.yml sets
+    # retryDelay: 30 and maxRetries: 100 for each.
+    timeout-minutes: 120
     permissions:
       actions: read
       contents: read
@@ -71,13 +73,15 @@ jobs:
           fi
 
       # Central is immutable — never release a SHA that gradle-build hasn't proven green. Checks are deliberately not re-run here.
+      # Only a build of a push to this branch counts: one of a pull request would let a release run from a branch that nobody merged.
       - name: Require green gradle-build for this commit
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          run=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/gradle-build.yml/runs?head_sha=${GITHUB_SHA}&per_page=1" --jq '.workflow_runs[0] // empty')
+          run=$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/workflows/gradle-build.yml/runs" \
+            -f head_sha="$GITHUB_SHA" -f branch="$GITHUB_REF_NAME" -f event=push -f per_page=1 --jq '.workflow_runs[0] // empty')
           if [ -z "$run" ]; then
-            echo "::error::no gradle-build run exists for ${GITHUB_SHA} — push it and let CI finish first"
+            echo "::error::no gradle-build run exists for a push of ${GITHUB_SHA} to ${GITHUB_REF_NAME} — push it and let CI finish first"
             exit 1
           fi
           status=$(jq -r '.status' <<<"$run")
@@ -160,6 +164,16 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      # JReleaser gives GitHub the name of the branch, and GitHub tags the head of it. A commit that got there during the build would end up in the
+      # tag, but not in the artifacts. This narrows the window and does not close it: JReleaser creates the tag only after Central has published.
+      - name: Check that the branch did not move during the build
+        run: |
+          head=$(git ls-remote --exit-code origin "refs/heads/${GITHUB_REF_NAME}" | cut -f1)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::error::${GITHUB_REF_NAME} is at '${head}' and not at ${GITHUB_SHA} anymore — nothing is published yet, start a new release"
+            exit 1
+          fi
+
       - name: JReleaser full-release
         uses: jreleaser/release-action@90ac653bb9c79d11179e65d81499f3f34527dcd5 # 2.5.0
         with:
@@ -177,15 +191,6 @@ jobs:
           JRELEASER_GPG_PUBLIC_KEY: ${{ secrets.JRELEASER_GPG_PUBLIC_KEY }}
           JRELEASER_GPG_SECRET_KEY: ${{ secrets.JRELEASER_GPG_SECRET_KEY }}
 
-      - name: JReleaser upload output
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: jreleaser-release
-          path: |
-            build/jreleaser/trace.log
-            build/jreleaser/output.properties
-
       # Sets version=<next-version>-SNAPSHOT and pushes it to the branch the release runs from, re-applying the bump on top of it if it moved
       # during the release. Plain git inside, so no third-party code handles the release token. The checkout step above persisted
       # JRELEASER_GITHUB_TOKEN as the git credential, so do not set persist-credentials: false on it.
@@ -195,3 +200,13 @@ jobs:
           released-version: ${{ inputs.version }}
           next-version: ${{ inputs.next-version }}
           branch: ${{ github.ref_name }}
+
+      # After the bump: a failed upload must not skip it.
+      - name: JReleaser upload output
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: jreleaser-release
+          path: |
+            build/jreleaser/trace.log
+            build/jreleaser/output.properties
