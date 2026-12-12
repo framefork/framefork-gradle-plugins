@@ -96,6 +96,78 @@ class PublishConventionsFunctionalTest {
     }
 
     @Test
+    fun `a publication the module adds in its own build script is staged only after the wipe`() {
+        writeConsumerProject()
+        write(
+            "modules/foo/build.gradle.kts",
+            """
+            plugins {
+                id("org.framefork.build.library-published")
+            }
+
+            group = "org.framefork"
+            version = "1.2.3"
+
+            publishing {
+                publications {
+                    create<MavenPublication>("extra") {
+                        artifactId = "foo-extra"
+                        from(components["java"])
+                    }
+                }
+            }
+            """.trimIndent(),
+        )
+        val stale = seedStaleStagingArtifact()
+
+        // Only the extra publication's write task is requested, so the wipe can run only as that task's dependency.
+        val result = runner(":foo:publishExtraPublicationToStagingRepository").build()
+
+        assertEquals(TaskOutcome.SUCCESS, result.task(":cleanAllPublications")?.outcome, result.output)
+        assertFalse(stale.isFile, "stale staging artifact was wiped before publishing")
+        assertTrue(projectDir.resolve("build/staging-deploy/org/framefork/foo-extra/1.2.3/foo-extra-1.2.3.jar").isFile, "extra publication staged")
+    }
+
+    @Test
+    fun `a module that publishes to the staging repository on its own is staged only after the wipe`() {
+        writeConsumerProject()
+        // A module that cannot use library-published (a Gradle plugin, for one) declares maven-publish and the staging repository itself.
+        write(
+            "testing/bar/build.gradle.kts",
+            """
+            plugins {
+                id("org.framefork.build.library-internal")
+                `maven-publish`
+            }
+
+            group = "org.framefork"
+            version = "1.2.3"
+
+            publishing {
+                publications {
+                    create<MavenPublication>("bar") {
+                        from(components["java"])
+                    }
+                }
+                repositories {
+                    maven {
+                        name = "staging"
+                        url = uri(rootProject.layout.buildDirectory.dir("staging-deploy"))
+                    }
+                }
+            }
+            """.trimIndent(),
+        )
+        val stale = seedStaleStagingArtifact()
+
+        val result = runner(":bar:publishBarPublicationToStagingRepository").build()
+
+        assertEquals(TaskOutcome.SUCCESS, result.task(":cleanAllPublications")?.outcome, result.output)
+        assertFalse(stale.isFile, "stale staging artifact was wiped before publishing")
+        assertTrue(projectDir.resolve("build/staging-deploy/org/framefork/bar/1.2.3/bar-1.2.3.jar").isFile, "bar publication staged")
+    }
+
+    @Test
     fun `library-internal has no publish task at all`() {
         writeConsumerProject()
 
@@ -197,6 +269,13 @@ class PublishConventionsFunctionalTest {
             )
             write("modules/$module/src/main/java/$module/Api.java", "package $module;\n\npublic final class Api {\n}\n")
         }
+    }
+
+    private fun seedStaleStagingArtifact(): File {
+        val stale = projectDir.resolve("build/staging-deploy/org/framefork/foo/9.9.9/foo-9.9.9.jar")
+        stale.parentFile.mkdirs()
+        stale.writeText("stale")
+        return stale
     }
 
     private fun write(relativePath: String, content: String) {
