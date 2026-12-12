@@ -2,6 +2,7 @@ package org.framefork.build
 
 import org.gradle.api.IsolatedAction
 import org.gradle.api.Project
+import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
 import org.gradle.api.tasks.Delete
 import org.gradle.api.tasks.diagnostics.DependencyReportTask
 import org.gradle.api.tasks.testing.Test
@@ -81,11 +82,21 @@ class FrameforkProjectInitAction(
             setOutputFile(project.layout.buildDirectory.file("reports/dependencies.txt").get().asFile)
         }
 
-        // The staging-wipe task belongs on the root project: every published module's staging-repository write task
+        // The staging-wipe task belongs on the root project: every staging-repository write task, in any project,
         // depends on it (by path) so publishing starts from an empty `build/staging-deploy` regardless of which modules
         // take part. It is registered here, as beforeProject visits the root, so it lives on the CC-safe settings→project
         // rails — rather than being lazily created from whichever published subproject's apply() reaches the root first,
         // which Isolated Projects forbids as cross-project task-container mutation.
+        // Each write task depends on the wipe, not the `publish` lifecycle task: ordered only against `publish`, the wipe can run in parallel with a
+        // write task and delete what it wrote. dependsOn rather than mustRunAfter, so that running a single write task still starts from an empty
+        // directory. The tasks are selected by name, not by their `repository`: maven-publish sets that in the task's registration action, which runs
+        // after this action for any task registered later, such as one for a publication the module's build script adds, and `repository` is then
+        // still null. Wired for every project, not in configureStagingPublishing, so that a module publishing to a `staging` repository of its own
+        // without library-published (a Gradle plugin module, for one) waits for the wipe too.
+        project.tasks.withType<PublishToMavenRepository>().named { it.endsWith(STAGING_PUBLISH_TASK_SUFFIX) }.configureEach {
+            dependsOn(":$CLEAN_ALL_PUBLICATIONS_TASK")
+        }
+
         if (project === project.rootProject) {
             project.tasks.register<Delete>(CLEAN_ALL_PUBLICATIONS_TASK) {
                 outputs.upToDateWhen { false }
@@ -103,6 +114,9 @@ class FrameforkProjectInitAction(
 
 /** Root-level task that wipes the shared `build/staging-deploy` staging repo; see [FrameforkProjectInitAction]. */
 internal const val CLEAN_ALL_PUBLICATIONS_TASK = "cleanAllPublications"
+
+/** Name suffix of the maven-publish tasks that write a publication to the repository named `staging`; see [FrameforkProjectInitAction]. */
+internal const val STAGING_PUBLISH_TASK_SUFFIX = "ToStagingRepository"
 
 /** Per-project dependency-tree report task writing to `build/reports/dependencies.txt`; see [FrameforkProjectInitAction]. */
 internal const val ALL_DEPENDENCIES_TASK = "allDependencies"
