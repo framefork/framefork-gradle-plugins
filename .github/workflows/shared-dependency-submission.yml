@@ -25,15 +25,39 @@ jobs:
           distribution: temurin
           java-version: ${{ inputs.java-version }}
 
+      # This job reads the caches of the build job and never saves its own. A cache of its own expires when nothing reads it for a week, and
+      # GitHub never replaces a saved cache: one saved by a run that could not download a plugin keeps every later run on the network.
+      # The paths and keys are those of setup-gradle-build with cache-name 'build'; keep them the same.
+      # The build job of the same commit may not have saved its cache yet, so the restore-keys fall back to the newest cache of the default branch.
+      - name: Restore the Gradle distribution of the build job
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.gradle/wrapper/dists
+          key: gradle-wrapper-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
+
+      - name: Restore the downloaded dependencies of the build job
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: gradle-dependencies-build-${{ hashFiles('gradle/libs.versions.toml', '**/*.gradle.kts', '**/*.lockfile') }}
+          restore-keys: gradle-dependencies-build-
+
       - name: Generate and submit dependency graph
         id: dependency-submission
         uses: gradle/actions/dependency-submission@v6
         with:
-          # basic: the MIT-licensed caching on the GitHub Actions cache; the default 'enhanced' loads a proprietary component under Gradle's Terms of Use
-          cache-provider: basic
+          # external: the restore steps above do the caching, and the action neither restores nor saves the Gradle User Home.
+          # The default 'enhanced' would load a proprietary component under Gradle's Terms of Use.
+          cache-provider: external
           # Leaves out the projects that are not published. The regex has to match the whole project path.
           dependency-graph-exclude-projects: '^:(.*-testing|testing-.*)'
           dependency-graph-exclude-configurations: '.*[Tt]est(Compile|Runtime)Classpath'
+
+      # Gradle's plugin resolver drops the exception behind "Plugin [id: ...] was not found"; only --debug logs it.
+      # An error status, e.g. 429, shows as "Received status code"; a plugin that is not in a repository shows as "No meta-data file or artifact found".
+      - name: Show why plugin resolution failed
+        if: failure() && steps.dependency-submission.conclusion == 'failure'
+        run: ./gradlew help --debug 2>&1 | grep -E -B2 -A8 'ModuleVersionResolveException|Received status code|Could not (GET|HEAD|get resource)|No meta-data file or artifact found' | head -200
 
       - name: Also upload the raw dependency graph as an artifact
         uses: actions/upload-artifact@v7
