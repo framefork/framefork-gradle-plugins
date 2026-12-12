@@ -62,9 +62,10 @@ jobs:
         run: ./gradlew --continue build -Ptests.jdk.version=${{ matrix.jdk }}
 
       # Gradle's plugin resolver drops the exception behind "Plugin [id: ...] was not found"; only --debug logs it.
+      # An error status, e.g. 429, shows as "Received status code"; a plugin that is not in a repository shows as "No meta-data file or artifact found".
       - name: Show why plugin resolution failed
         if: failure()
-        run: ./gradlew help --debug 2>&1 | grep -E -B2 -A8 'ModuleVersionResolveException|Received status code|Could not (GET|HEAD|get resource)' | head -200
+        run: ./gradlew help --debug 2>&1 | grep -E -B2 -A8 'ModuleVersionResolveException|Received status code|Could not (GET|HEAD|get resource)|No meta-data file or artifact found' | head -200
 
       - name: Upload Test Report
         uses: actions/upload-artifact@v7
@@ -97,9 +98,10 @@ jobs:
         run: ./gradlew resolveAndLockAll --write-locks
 
       # Gradle's plugin resolver drops the exception behind "Plugin [id: ...] was not found"; only --debug logs it.
+      # An error status, e.g. 429, shows as "Received status code"; a plugin that is not in a repository shows as "No meta-data file or artifact found".
       - name: Show why plugin resolution failed
         if: failure()
-        run: ./gradlew resolveAndLockAll --write-locks --debug 2>&1 | grep -E -B2 -A8 'ModuleVersionResolveException|Received status code|Could not (GET|HEAD|get resource)' | head -200
+        run: ./gradlew resolveAndLockAll --write-locks --debug 2>&1 | grep -E -B2 -A8 'ModuleVersionResolveException|Received status code|Could not (GET|HEAD|get resource)|No meta-data file or artifact found' | head -200
 
       # '*.lockfile' matches at any depth, including the root settings-gradle.lockfile that '**/*.lockfile' misses
       # git status, not git diff: a lockfile of a new module is untracked, which git diff does not see
