@@ -19,6 +19,13 @@ inputs:
     required: false
     default: 'true'
 
+outputs:
+  cache-hit:
+    description: "'true' when both the Gradle distribution and the downloaded dependencies were restored from a cache of exactly this key."
+    value: >-
+      ${{ (steps.save-wrapper.outputs.cache-hit == 'true' || steps.restore-wrapper.outputs.cache-hit == 'true')
+      && (steps.save-dependencies.outputs.cache-hit == 'true' || steps.restore-dependencies.outputs.cache-hit == 'true') }}
+
 runs:
   using: composite
   steps:
@@ -32,6 +39,7 @@ runs:
     # A changed key starts from the newest earlier cache. Pull requests read the default branch's caches, and only a job that passed saves one.
     # Gradle's build cache is not here: a build that skips tasks downloads less, and would save an incomplete cache.
     - name: Cache the Gradle distribution
+      id: save-wrapper
       if: inputs.save-cache == 'true'
       uses: actions/cache@v6
       with:
@@ -39,6 +47,7 @@ runs:
         key: gradle-wrapper-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
 
     - name: Cache the downloaded dependencies
+      id: save-dependencies
       if: inputs.save-cache == 'true'
       uses: actions/cache@v6
       with:
@@ -56,6 +65,7 @@ runs:
         restore-keys: gradle-dependencies-extra-${{ inputs.cache-name }}-
 
     - name: Restore the Gradle distribution
+      id: restore-wrapper
       if: inputs.save-cache != 'true'
       uses: actions/cache/restore@v6
       with:
@@ -63,12 +73,21 @@ runs:
         key: gradle-wrapper-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
 
     - name: Restore the downloaded dependencies
+      id: restore-dependencies
       if: inputs.save-cache != 'true'
       uses: actions/cache/restore@v6
       with:
         path: ~/.gradle/caches/modules-2
         key: gradle-dependencies-${{ inputs.cache-name }}-${{ hashFiles('gradle/libs.versions.toml', '**/*.gradle.kts', '**/*.lockfile') }}
         restore-keys: gradle-dependencies-${{ inputs.cache-name }}-
+
+    - name: Restore the extra dependency paths
+      if: inputs.save-cache != 'true' && inputs.extra-cache-paths != ''
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ inputs.extra-cache-paths }}
+        key: gradle-dependencies-extra-${{ inputs.cache-name }}-${{ hashFiles('gradle/libs.versions.toml', '**/*.gradle.kts', '**/*.lockfile') }}
+        restore-keys: gradle-dependencies-extra-${{ inputs.cache-name }}-
 
     - name: Setup Gradle
       uses: gradle/actions/setup-gradle@v6

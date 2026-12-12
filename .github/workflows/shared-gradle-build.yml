@@ -25,8 +25,53 @@ env:
   GRADLE_OPTS: "-Dorg.gradle.console=plain -Dorg.gradle.daemon=false -Dorg.gradle.logging.stacktrace=all"
 
 jobs:
+  # The only job that saves the caches; the jobs below restore what it saved. When the parallel jobs downloaded on their own,
+  # the first run after a cache miss sent each request to Maven Central once per job at the same time, and Maven Central answered some with 429.
+  # Its check is "<job of the caller> / Dependency cache"; the checks of the jobs below keep their names.
+  warmup:
+    name: Dependency cache
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Java and Gradle
+        id: setup
+        uses: $/.github/actions/setup-gradle-build
+        with:
+          cache-name: build
+          # Saved only when this job downloads into them: a path that only the tests fill, e.g. a TestKit Gradle home, stays empty here and is never cached.
+          extra-cache-paths: ${{ inputs.extra-cache-paths }}
+          java-version: ${{ inputs.build-jdk }}
+
+      # The key hashes the build files, so a cache of exactly this key already holds everything they declare.
+      # Every resolvable configuration of every project, as resolveAndLockAll resolves them, but in any repository and against the committed lockfiles.
+      # A failed download fails the job, so it never saves an incomplete cache that GitHub would keep for good.
+      - name: Download the dependencies of every configuration
+        if: steps.setup.outputs.cache-hit != 'true'
+        run: |
+          cat > "$RUNNER_TEMP/resolve-all-dependencies.init.gradle.kts" <<'EOF'
+          allprojects {
+              tasks.register("frameforkResolveAllDependencies") {
+                  notCompatibleWithConfigurationCache("Resolves the configurations at execution time")
+                  doLast {
+                      configurations.filter { it.isCanBeResolved }.forEach { it.resolve() }
+                  }
+              }
+          }
+          EOF
+          ./gradlew --no-configuration-cache --init-script "$RUNNER_TEMP/resolve-all-dependencies.init.gradle.kts" frameforkResolveAllDependencies
+
+      # Gradle's plugin resolver drops the exception behind "Plugin [id: ...] was not found"; only --debug logs it.
+      # An error status, e.g. 429, shows as "Received status code"; a plugin that is not in a repository shows as "No meta-data file or artifact found".
+      - name: Show why plugin resolution failed
+        if: failure()
+        run: ./gradlew help --debug 2>&1 | grep -E -B2 -A8 'ModuleVersionResolveException|Received status code|Could not (GET|HEAD|get resource)|No meta-data file or artifact found' | head -200
+
   gradle:
     name: JDK ${{ matrix.jdk }}
+    needs: warmup
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -41,6 +86,7 @@ jobs:
         uses: $/.github/actions/setup-gradle-build
         with:
           cache-name: build
+          save-cache: 'false'
           extra-cache-paths: ${{ inputs.extra-cache-paths }}
           # The convention plugin disables toolchain auto-download, so every JDK the build touches must be pre-installed:
           # the compile toolchain (framefork { jdkVersion }) and the matrix test-runtime launcher (-Ptests.jdk.version).
@@ -79,6 +125,7 @@ jobs:
 
   lockfiles:
     name: Dependency lockfiles are fresh
+    needs: warmup
     if: inputs.check-lockfiles
     runs-on: ubuntu-24.04
     permissions:
@@ -89,7 +136,8 @@ jobs:
       - name: Set up Java and Gradle
         uses: $/.github/actions/setup-gradle-build
         with:
-          cache-name: lockfiles
+          cache-name: build
+          save-cache: 'false'
           java-version: ${{ inputs.build-jdk }}
 
       # strict locking already fails normal builds when a declared version is bumped above the lock; this job
