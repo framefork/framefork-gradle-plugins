@@ -31,6 +31,8 @@ jobs:
         uses: $/.github/actions/setup-gradle-build
         with:
           cache-name: build
+          # The dependencies of the consumer builds the functional tests run, in the TestKit Gradle home that build.gradle.kts sets.
+          extra-cache-paths: ~/.gradle/framefork-testkit/caches/modules-2
           # Both 21 and 25 stay installed in every cell: the functional tests spawn consumer Gradle builds whose
           # Java toolchain is 21 (default) or 25 (some tests), and the suite does not enable toolchain auto-download,
           # so every needed JDK must already be present. The last entry is the default JAVA_HOME the outer Gradle

@@ -57,7 +57,7 @@ class AutoServiceFunctionalTest {
     fun `with KSP applied, a Kotlin @AutoService class produces a service registration in the jar`() {
         writeMarkerResolutionKspConsumer()
 
-        val result = markerResolutionRunner(":foo:jar", refreshDependencies = true).build()
+        val result = markerResolutionRunner(":foo:jar").build()
 
         assertEquals(TaskOutcome.SUCCESS, result.task(":foo:jar")?.outcome, result.output)
         assertServiceRegistration()
@@ -67,10 +67,7 @@ class AutoServiceFunctionalTest {
     fun `a KSP consumer build is configuration-cache clean across store and reuse`() {
         writeMarkerResolutionKspConsumer()
 
-        // The store run carries --refresh-dependencies (pulls the just-published SNAPSHOT into the TestKit dependency
-        // cache); the reuse run drops it, because Gradle never *reuses* an entry within a --refresh-dependencies run —
-        // the flag-less second run picks up the entry the first run stored.
-        val first = markerResolutionRunner(":foo:jar", refreshDependencies = true).build()
+        val first = markerResolutionRunner(":foo:jar").build()
         assertTrue(first.output.contains("Configuration cache entry stored"), first.output)
         assertTrue(!first.output.contains("Configuration cache disabled"), first.output)
         assertTrue(!first.output.contains("notCompatibleWithConfigurationCache"), first.output)
@@ -147,13 +144,13 @@ class AutoServiceFunctionalTest {
      * `PluginResolutionFunctionalTest` uses) puts the suite jar — with KGP as a real dependency — on the settings
      * buildscript classpath, the parent of every plugin classloader, exactly as a real consumer's build has it.
      *
-     * [refreshDependencies] makes the run see the just-published SNAPSHOT rather than a TestKit-cached one; it also makes
-     * Gradle refuse to reuse a CC entry for that run, so the store/reuse test primes with it once and then drops it.
+     * Every run sees the just-published SNAPSHOT without `--refresh-dependencies`: Gradle does not cache the metadata it reads
+     * from a local file repository, so it checks the repository again on every run.
      */
-    private fun markerResolutionRunner(vararg args: String, refreshDependencies: Boolean = false): GradleRunner =
+    private fun markerResolutionRunner(vararg args: String): GradleRunner =
         frameforkRunner()
             .withProjectDir(projectDir)
-            .withArguments(*args, *(if (refreshDependencies) arrayOf("--refresh-dependencies") else emptyArray()), "--configuration-cache", "--stacktrace")
+            .withArguments(*args, "--configuration-cache", "--stacktrace")
 
     private fun writeMarkerResolutionKspConsumer() {
         val repoUri = File(requireNotNull(System.getProperty("framefork.localPluginRepo")) { "framefork.localPluginRepo must be set by the functionalTest task" }).toURI()

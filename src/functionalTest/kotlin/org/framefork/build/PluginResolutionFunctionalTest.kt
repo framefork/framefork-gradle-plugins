@@ -77,8 +77,8 @@ class PluginResolutionFunctionalTest {
 
         val result = frameforkRunner()
             .withProjectDir(consumerDir)
-            // --refresh-dependencies so a re-run always sees the just-published SNAPSHOT rather than a cached one.
-            .withArguments(":foo:frameforkApplied", "--refresh-dependencies", "--stacktrace")
+            // No --refresh-dependencies: Gradle does not cache the metadata it reads from a local file repository, so every run sees the just-published SNAPSHOT.
+            .withArguments(":foo:frameforkApplied", "--stacktrace")
             .build()
 
         assertEquals(TaskOutcome.SUCCESS, result.task(":foo:frameforkApplied")?.outcome, result.output)
@@ -131,7 +131,7 @@ class PluginResolutionFunctionalTest {
 
         val result = frameforkRunner()
             .withProjectDir(consumerDir)
-            .withArguments(":foo:frameforkAutoServiceApplied", "--refresh-dependencies", "--stacktrace")
+            .withArguments(":foo:frameforkAutoServiceApplied", "--stacktrace")
             .build()
 
         assertEquals(TaskOutcome.SUCCESS, result.task(":foo:frameforkAutoServiceApplied")?.outcome, result.output)

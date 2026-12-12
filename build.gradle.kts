@@ -154,6 +154,9 @@ val functionalTestTask = tasks.register<Test>("functionalTest") {
     systemProperty("framefork.localPluginRepo", localPluginRepoDir.get().asFile.absolutePath)
     systemProperty("framefork.pluginVersion", version.toString())
 
+    // The consumer builds' Gradle home, outside build/ so that `clean` keeps its downloaded dependencies. CI caches its caches/modules-2.
+    systemProperty("framefork.testKitDir", gradle.gradleUserHomeDir.resolve("framefork-testkit").absolutePath)
+
     // Empty ⇒ TestKit's embedded/current Gradle; `-PtestedGradleVersion=9.0` replays the whole suite against the consumer baseline.
     systemProperty("framefork.testedGradleVersion", providers.gradleProperty("testedGradleVersion").orNull ?: "")
 }
