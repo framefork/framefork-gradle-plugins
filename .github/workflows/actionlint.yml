@@ -1,0 +1,41 @@
+name: Lint GitHub Actions workflows
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/**'
+  pull_request:
+    paths:
+      - '.github/**'
+
+permissions:
+  contents: read
+
+jobs:
+  actionlint:
+    name: actionlint
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # A pinned release binary, checked against its published sha256, so the job runs exactly this version and needs no Docker.
+      - name: Install actionlint
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -fsSL -o "$archive" "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "${ACTIONLINT_SHA256}  ${archive}" | sha256sum --check --strict
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+
+      # shellcheck is preinstalled on the runner image, so actionlint also checks the shell scripts in run: steps.
+      # actionlint 1.7.12 does not know the `uses: $/<path>` form, which refers to an action in the repository the workflow file comes from,
+      # and reports it as an action reference without a ref. The ignore matches only that form; a real reference without a ref still fails.
+      - name: Run actionlint
+        run: |
+          "$RUNNER_TEMP/actionlint" -color -ignore 'specifying action "\$/'
