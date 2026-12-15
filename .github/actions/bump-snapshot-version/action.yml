@@ -2,7 +2,8 @@ name: Bump to the next snapshot version
 description: >-
   After a release, sets version=<next-version>-SNAPSHOT in gradle.properties and pushes the commit to the branch, retrying on top of the current
   remote branch when the push is rejected. Does nothing if the branch already has the next snapshot version, and fails if it has any version other
-  than <released-version>-SNAPSHOT. Run it in the root of a clone made by actions/checkout with persisted credentials that may push to the branch.
+  than <released-version>-SNAPSHOT. Run it in the root of a clone made by actions/checkout, with git credentials that may push to the branch, e.g. a
+  credential helper that the calling step configures through GIT_CONFIG_* environment variables.
 
 inputs:
   released-version:

@@ -91,11 +91,13 @@ jobs:
             exit 1
           fi
 
+      # No credential stays in .git/config, so the Gradle build and JReleaser cannot read one from there. The steps that talk to the remote get
+      # a token through their own environment.
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          token: ${{ secrets.JRELEASER_GITHUB_TOKEN }}
           fetch-depth: 0
+          persist-credentials: false
 
       # The version bump checks the same, but it runs after the release is on Central, where nothing can be taken back.
       - name: Check the versions
@@ -166,7 +168,13 @@ jobs:
 
       # JReleaser gives GitHub the name of the branch, and GitHub tags the head of it. A commit that got there during the build would end up in the
       # tag, but not in the artifacts. This narrows the window and does not close it: JReleaser creates the tag only after Central has published.
+      # The job's read-only token lets git read the branch of a private repository too, through a credential helper set up like in the bump step.
       - name: Check that the branch did not move during the build
+        env:
+          GIT_READ_TOKEN: ${{ github.token }}
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: credential.${{ github.server_url }}.helper
+          GIT_CONFIG_VALUE_0: '!f() { if [ "$1" = get ]; then echo username=x-access-token; echo "password=${GIT_READ_TOKEN}"; fi; }; f'
         run: |
           head=$(git ls-remote --exit-code origin "refs/heads/${GITHUB_REF_NAME}" | cut -f1)
           if [ "$head" != "$GITHUB_SHA" ]; then
@@ -192,10 +200,16 @@ jobs:
           JRELEASER_GPG_SECRET_KEY: ${{ secrets.JRELEASER_GPG_SECRET_KEY }}
 
       # Sets version=<next-version>-SNAPSHOT and pushes it to the branch the release runs from, re-applying the bump on top of it if it moved
-      # during the release. Plain git inside, so no third-party code handles the release token. The checkout step above persisted
-      # JRELEASER_GITHUB_TOKEN as the git credential, so do not set persist-credentials: false on it.
+      # during the release. Plain git inside, so no third-party code handles the release token. This is the only step that gives git the release
+      # token, which may push to the branch: the GIT_CONFIG_* variables add a credential helper for this step's git commands only, and the helper
+      # reads the token from the environment, so it is never written to a file.
       - name: Bump to the next snapshot version
         uses: $/.github/actions/bump-snapshot-version
+        env:
+          GIT_PUSH_TOKEN: ${{ secrets.JRELEASER_GITHUB_TOKEN }}
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: credential.${{ github.server_url }}.helper
+          GIT_CONFIG_VALUE_0: '!f() { if [ "$1" = get ]; then echo username=x-access-token; echo "password=${GIT_PUSH_TOKEN}"; fi; }; f'
         with:
           released-version: ${{ inputs.version }}
           next-version: ${{ inputs.next-version }}
@@ -204,7 +218,7 @@ jobs:
       # After the bump: a failed upload must not skip it.
       - name: JReleaser upload output
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: jreleaser-release
           path: |

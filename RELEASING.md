@@ -45,7 +45,7 @@ The bump is the composite action [`.github/actions/bump-snapshot-version`](.gith
 - If `main` has any other version, the action fails without changing anything: someone changed the version by hand, and you have to decide what it should be.
 - If all attempts fail, the release itself is already out: [finish it by hand](#if-the-release-fails-halfway).
 
-The action pushes with the credential that `actions/checkout` persisted, so the checkout step must use a token that may push to the branch and must not set `persist-credentials: false`. Its tests are `.github/actions/bump-snapshot-version/test.sh`, which CI runs together with shellcheck.
+The checkout step sets `persist-credentials: false`, so no token is in `.git/config` while Gradle and JReleaser run. Only the bump step gives git the `JRELEASER_GITHUB_TOKEN`, which has to be allowed to push to the branch: its `GIT_CONFIG_*` environment variables add a credential helper that reads the token from the step's environment. The action's tests are `.github/actions/bump-snapshot-version/test.sh`, which CI runs together with shellcheck.
 
 ## 2. Watch it finish
 
