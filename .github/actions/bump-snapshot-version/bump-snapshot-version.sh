@@ -15,7 +15,7 @@
 #   ATTEMPTS          how many times to try the push, default 5
 #   BUMP_SNAPSHOT_RETRY_DELAY_SECONDS  attempt N sleeps N times this before the next attempt, default 5 (the tests set 0)
 #
-# Run it from the root of a clone whose "origin" remote can be pushed to with the credentials git already has.
+# Run it from the root of a clone whose "origin" remote can be pushed to with the credentials git gets from its config or from its environment.
 
 set -euo pipefail
 
