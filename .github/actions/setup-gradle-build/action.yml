@@ -30,7 +30,7 @@ runs:
   using: composite
   steps:
     - name: Setup Java
-      uses: actions/setup-java@v6
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
       with:
         distribution: temurin
         java-version: ${{ inputs.java-version }}
@@ -41,7 +41,7 @@ runs:
     - name: Cache the Gradle distribution
       id: save-wrapper
       if: inputs.save-cache == 'true'
-      uses: actions/cache@v6
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.gradle/wrapper/dists
         key: gradle-wrapper-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
@@ -49,7 +49,7 @@ runs:
     - name: Cache the downloaded dependencies
       id: save-dependencies
       if: inputs.save-cache == 'true'
-      uses: actions/cache@v6
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.gradle/caches/modules-2
         key: gradle-dependencies-${{ inputs.cache-name }}-${{ hashFiles('gradle/libs.versions.toml', '**/*.gradle.kts', '**/*.lockfile') }}
@@ -58,7 +58,7 @@ runs:
     # GitHub finds a cache only by the exact list of its paths, so these have a cache of their own: a job without them still finds the one above.
     - name: Cache the extra dependency paths
       if: inputs.save-cache == 'true' && inputs.extra-cache-paths != ''
-      uses: actions/cache@v6
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ inputs.extra-cache-paths }}
         key: gradle-dependencies-extra-${{ inputs.cache-name }}-${{ hashFiles('gradle/libs.versions.toml', '**/*.gradle.kts', '**/*.lockfile') }}
@@ -67,7 +67,7 @@ runs:
     - name: Restore the Gradle distribution
       id: restore-wrapper
       if: inputs.save-cache != 'true'
-      uses: actions/cache/restore@v6
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.gradle/wrapper/dists
         key: gradle-wrapper-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
@@ -75,7 +75,7 @@ runs:
     - name: Restore the downloaded dependencies
       id: restore-dependencies
       if: inputs.save-cache != 'true'
-      uses: actions/cache/restore@v6
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.gradle/caches/modules-2
         key: gradle-dependencies-${{ inputs.cache-name }}-${{ hashFiles('gradle/libs.versions.toml', '**/*.gradle.kts', '**/*.lockfile') }}
@@ -83,14 +83,14 @@ runs:
 
     - name: Restore the extra dependency paths
       if: inputs.save-cache != 'true' && inputs.extra-cache-paths != ''
-      uses: actions/cache/restore@v6
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ inputs.extra-cache-paths }}
         key: gradle-dependencies-extra-${{ inputs.cache-name }}-${{ hashFiles('gradle/libs.versions.toml', '**/*.gradle.kts', '**/*.lockfile') }}
         restore-keys: gradle-dependencies-extra-${{ inputs.cache-name }}-
 
     - name: Setup Gradle
-      uses: gradle/actions/setup-gradle@v6
+      uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       with:
         # external: the cache steps above do the caching; the default 'enhanced' loads a proprietary component under Gradle's Terms of Use
         cache-provider: external

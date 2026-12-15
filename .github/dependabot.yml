@@ -1,0 +1,10 @@
+version: 2
+updates:
+  # The actions are pinned to commit SHAs with the version in a trailing comment, and Dependabot updates both.
+  # "/" covers only .github/workflows and an action.yml in the root of the repository, so the composite actions under .github/actions need their own entry.
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*
+    schedule:
+      interval: weekly

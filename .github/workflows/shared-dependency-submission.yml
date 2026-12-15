@@ -18,9 +18,9 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: ${{ inputs.java-version }}
@@ -30,13 +30,13 @@ jobs:
       # The paths and keys are those of setup-gradle-build with cache-name 'build'; keep them the same.
       # The build job of the same commit may not have saved its cache yet, so the restore-keys fall back to the newest cache of the default branch.
       - name: Restore the Gradle distribution of the build job
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.gradle/wrapper/dists
           key: gradle-wrapper-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
 
       - name: Restore the downloaded dependencies of the build job
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.gradle/caches/modules-2
           key: gradle-dependencies-build-${{ hashFiles('gradle/libs.versions.toml', '**/*.gradle.kts', '**/*.lockfile') }}
@@ -44,7 +44,7 @@ jobs:
 
       - name: Generate and submit dependency graph
         id: dependency-submission
-        uses: gradle/actions/dependency-submission@v6
+        uses: gradle/actions/dependency-submission@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           # external: the restore steps above do the caching, and the action neither restores nor saves the Gradle User Home.
           # The default 'enhanced' would load a proprietary component under Gradle's Terms of Use.
@@ -60,7 +60,7 @@ jobs:
         run: ./gradlew help --debug 2>&1 | grep -E -B2 -A8 'ModuleVersionResolveException|Received status code|Could not (GET|HEAD|get resource)|No meta-data file or artifact found' | head -200
 
       - name: Also upload the raw dependency graph as an artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gradle-dependency-graph-file
           path: ${{ steps.dependency-submission.outputs.dependency-graph-file }}
