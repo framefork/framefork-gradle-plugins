@@ -23,24 +23,11 @@ runs:
   using: composite
   steps:
     # A released version never changes, so never release a SHA that gradle-build hasn't proven green. Checks are deliberately not re-run here.
-    # Only a build of a push to this branch counts: one of a pull request would let a release run from a branch that nobody merged.
     - name: Require green gradle-build for this commit
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
-      run: |
-        run=$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/workflows/gradle-build.yml/runs" \
-          -f head_sha="$GITHUB_SHA" -f branch="$GITHUB_REF_NAME" -f event=push -f per_page=1 --jq '.workflow_runs[0] // empty')
-        if [ -z "$run" ]; then
-          echo "::error::no gradle-build run exists for a push of ${GITHUB_SHA} to ${GITHUB_REF_NAME} — push it and let CI finish first"
-          exit 1
-        fi
-        status=$(jq -r '.status' <<<"$run")
-        conclusion=$(jq -r '.conclusion' <<<"$run")
-        if [ "$status" != "completed" ] || [ "$conclusion" != "success" ]; then
-          echo "::error::gradle-build for ${GITHUB_SHA} is status=${status} conclusion=${conclusion} — refusing to release"
-          exit 1
-        fi
+      run: bash "${GITHUB_ACTION_PATH}/check-build.sh"
 
     - name: Check the versions
       shell: bash

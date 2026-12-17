@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Tests check-versions.sh, and check-tags.sh with an imitated gh. Run it from anywhere: .github/actions/check-release/test.sh
+# Tests check-versions.sh, and check-tags.sh and check-build.sh with an imitated gh. Run it from anywhere: .github/actions/check-release/test.sh
 
 set -euo pipefail
 
@@ -154,6 +154,77 @@ expect_tags 1 '' "the tag v0.8.0 points to ${other}, not to the commit of this r
 tags 'a repeated run without a tag' v0.7.3
 expect_tags 0 released=false 'follows' 0.8.0 2
 expect_tags 1 '' 'does not follow' 0.9.0 2
+
+# From here on check-build.sh. The imitated gh answers with the files "runs" and "commit", and applies the --jq filter like gh does.
+cat > "${work}/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+    "api --method GET repos/framefork/example/actions/workflows/gradle-build.yml/runs -f head_sha=1111111111111111111111111111111111111111 -f branch=main -f event=push -f per_page=1 --jq "*) file=runs ;;
+    "api repos/framefork/example/commits/1111111111111111111111111111111111111111 --jq "*) file=commit ;;
+    *) echo "unexpected call: $*" >&2; exit 2 ;;
+esac
+[[ -e "$file" ]] || { echo 'gh: Server Error (HTTP 502)' >&2; exit 1; }
+jq -r "${@: -1}" "$file"
+EOF
+
+# expect_build EXIT-STATUS MESSAGE
+expect_build() {
+    local status=0
+    PATH="${work}/bin:${PATH}" GITHUB_REPOSITORY=framefork/example GITHUB_SHA="$commit" GITHUB_REF_NAME=main bash "${here}/check-build.sh" > log 2>&1 || status=$?
+    if [[ "$status" == "$1" ]] && grep -qF -- "$2" log; then
+        echo "  ok: $(sed 's/^::[a-z]*:://' log)"
+    else
+        printf '  FAILED: exit %s, log: %q\n' "$status" "$(< log)"
+        failures=$((failures + 1))
+    fi
+}
+runs() { echo "{\"workflow_runs\":[$1]}" > runs; }
+# changed PATCH [FILENAME] [STATUS]: a commit with one parent that changes one file
+changed() { jq -n --arg patch "$1" --arg name "${2-gradle.properties}" --arg status "${3-modified}" '{parents: [{}], files: [{filename: $name, status: $status, patch: $patch}]}' > commit; }
+bump=$'@@ -1,3 +1,3 @@\n group=x\n-version=0.8.0-SNAPSHOT\n+version=0.9.0-SNAPSHOT\n a=1'
+
+start 'a green build'
+runs '{"status":"completed","conclusion":"success"}'
+expect_build 0 "gradle-build was green for ${commit}"
+
+start 'a build that is not green, also for a version bump'
+changed "$bump"
+runs '{"status":"completed","conclusion":"failure"}'
+expect_build 1 'status=completed conclusion=failure — refusing to release'
+runs '{"status":"in_progress","conclusion":null}'
+expect_build 1 'status=in_progress conclusion=null — refusing to release'
+
+start 'no build of a version bump'
+runs ''
+changed "$bump"
+expect_build 1 "there is nothing new to release: ${commit} only sets the next version after the last release"
+
+start 'no build of any other commit'
+runs ''
+other_message="no gradle-build run exists for a push of ${commit} to main"
+changed "${bump}"$'\n+b=2'
+expect_build 1 "$other_message"
+changed $'@@ -1 +1 @@\n-version.catalog=1\n+version.catalog=2'
+expect_build 1 "$other_message"
+changed $'@@ -0,0 +1 @@\n+version=0.9.0-SNAPSHOT'
+expect_build 1 "$other_message"
+changed "$bump" other.properties
+expect_build 1 "$other_message"
+changed "$bump" gradle.properties renamed
+expect_build 1 "$other_message"
+changed "$bump"
+jq '.files += [.files[0] | .filename = "Evil.java"]' commit > two && mv two commit
+expect_build 1 "$other_message"
+changed "$bump"
+jq '.parents += [{}]' commit > merge && mv merge commit
+expect_build 1 "$other_message"
+jq -n '{parents: [{}], files: [{filename: "gradle.properties", status: "modified"}]}' > commit
+expect_build 1 "$other_message"
+rm commit
+expect_build 1 "$other_message"
+
+start 'GitHub does not answer'
+expect_build 1 'HTTP 502'
 
 if ((failures > 0)); then
     echo "${failures} check(s) FAILED"

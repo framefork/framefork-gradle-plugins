@@ -1,7 +1,7 @@
 name: Shared release using JReleaser
 
 # Called from the jreleaser-release.yml of the libraries that publish to Maven Central; RELEASING.md shows a caller. The calling job has to pass
-# `secrets: inherit` and grant actions: read and contents: read. The calling repository needs:
+# `secrets: inherit` and grant actions: read and contents: write. The calling repository needs:
 #   - a gradle-build.yml workflow that runs on every push to the branch it releases from
 #   - one line version=<any version> in gradle.properties. The bump after the release sets it to <next-version>-SNAPSHOT
 #   - jreleaser=<JReleaser version> in .sdkmanrc, and a jreleaser.yml that deploys what `./gradlew publish` stages
@@ -22,8 +22,6 @@ on:
         default: '25'
     # Not marked as required: that only checks that a secret is passed, not that it has a value. The first step of the job checks the values.
     secrets:
-      JRELEASER_GITHUB_TOKEN:
-        description: Creates the GitHub release and pushes the version bump, so it has to be allowed to push to the branch.
       JRELEASER_MAVENCENTRAL_USERNAME:
         description: The user name of the Maven Central token.
       JRELEASER_MAVENCENTRAL_TOKEN:
@@ -37,6 +35,10 @@ on:
       JRELEASER_GPG_SECRET_KEY:
         description: The secret signing key.
 
+concurrency:
+  group: jreleaser-release
+  cancel-in-progress: false
+
 env:
   GRADLE_OPTS: "-Dorg.gradle.console=plain -Dorg.gradle.daemon=false -Dorg.gradle.logging.stacktrace=all"
 
@@ -46,15 +48,14 @@ jobs:
     # JReleaser alone waits up to 50 minutes for Central to validate the artifacts, and as long again for their publication: jreleaser.yml sets
     # retryDelay: 30 and maxRetries: 100 for each.
     timeout-minutes: 120
+    # contents: write is for the tag and the GitHub release that JReleaser makes. The token of the job lives as long as the job. One of a GitHub App would end
+    # after an hour, and JReleaser can wait longer for Central.
     permissions:
       actions: read
-      contents: read
-    concurrency:
-      group: jreleaser-release
+      contents: write
     steps:
       - name: Check that the release secrets have values
         env:
-          JRELEASER_GITHUB_TOKEN: ${{ secrets.JRELEASER_GITHUB_TOKEN }}
           JRELEASER_MAVENCENTRAL_USERNAME: ${{ secrets.JRELEASER_MAVENCENTRAL_USERNAME }}
           JRELEASER_MAVENCENTRAL_TOKEN: ${{ secrets.JRELEASER_MAVENCENTRAL_TOKEN }}
           JRELEASER_GPG_KEYNAME: ${{ secrets.JRELEASER_GPG_KEYNAME }}
@@ -63,7 +64,7 @@ jobs:
           JRELEASER_GPG_SECRET_KEY: ${{ secrets.JRELEASER_GPG_SECRET_KEY }}
         run: |
           missing=()
-          for name in JRELEASER_GITHUB_TOKEN JRELEASER_MAVENCENTRAL_USERNAME JRELEASER_MAVENCENTRAL_TOKEN \
+          for name in JRELEASER_MAVENCENTRAL_USERNAME JRELEASER_MAVENCENTRAL_TOKEN \
             JRELEASER_GPG_KEYNAME JRELEASER_GPG_PASSPHRASE JRELEASER_GPG_PUBLIC_KEY JRELEASER_GPG_SECRET_KEY; do
             [ -n "${!name}" ] || missing+=("$name")
           done
@@ -82,13 +83,19 @@ jobs:
 
       # The version bump checks the versions too, but it runs after the release is on Central, where nothing can be taken back.
       # A repeated run starts from the beginning. If an earlier attempt has made the tag, JReleaser is done with Central and has made the GitHub release,
-      # which it would delete and make again (overwrite: true). Then every step with this condition is skipped, and only the version bump runs.
+      # which it would delete and make again (overwrite: true). Then every step with this condition is skipped, and only the job bump does something.
       - name: Check that the release may start
         id: check
         uses: $/.github/actions/check-release
         with:
           version: ${{ inputs.version }}
           next-version: ${{ inputs.next-version }}
+
+      - name: Check that GitHub will accept the release
+        if: steps.check.outputs.released != 'true'
+        uses: $/.github/actions/check-workflow-files
+        with:
+          default-branch: ${{ github.event.repository.default_branch }}
 
       - name: Check Maven Central availability
         if: steps.check.outputs.released != 'true'
@@ -152,6 +159,13 @@ jobs:
             exit 1
           fi
 
+      # Again, because the default branch can have moved during the build. After this step nothing can be taken back.
+      - name: Check once more that GitHub will accept the release
+        if: steps.check.outputs.released != 'true'
+        uses: $/.github/actions/check-workflow-files
+        with:
+          default-branch: ${{ github.event.repository.default_branch }}
+
       - name: JReleaser full-release
         if: steps.check.outputs.released != 'true'
         uses: jreleaser/release-action@90ac653bb9c79d11179e65d81499f3f34527dcd5 # 2.5.0
@@ -162,7 +176,7 @@ jobs:
           JRELEASER_STRICT: "true"
           JRELEASER_OUTPUT_DIRECTORY: "build/"
           JRELEASER_PROJECT_VERSION: ${{ inputs.version }}
-          JRELEASER_GITHUB_TOKEN: ${{ secrets.JRELEASER_GITHUB_TOKEN }}
+          JRELEASER_GITHUB_TOKEN: ${{ github.token }}
           JRELEASER_MAVENCENTRAL_USERNAME: ${{ secrets.JRELEASER_MAVENCENTRAL_USERNAME }}
           JRELEASER_MAVENCENTRAL_TOKEN: ${{ secrets.JRELEASER_MAVENCENTRAL_TOKEN }}
           JRELEASER_GPG_KEYNAME: ${{ secrets.JRELEASER_GPG_KEYNAME }}
@@ -170,14 +184,38 @@ jobs:
           JRELEASER_GPG_PUBLIC_KEY: ${{ secrets.JRELEASER_GPG_PUBLIC_KEY }}
           JRELEASER_GPG_SECRET_KEY: ${{ secrets.JRELEASER_GPG_SECRET_KEY }}
 
-      # Sets version=<next-version>-SNAPSHOT and pushes it to the branch the release runs from, re-applying the bump on top of it if it moved
-      # during the release. Plain git inside, so no third-party code handles the release token. This is the only step that gives git the release
-      # token, which may push to the branch: the GIT_CONFIG_* variables add a credential helper for this step's git commands only, and the helper
-      # reads the token from the environment, so it is never written to a file.
+      # Only for reading. If the upload fails, the release is still complete, and the bump has to run.
+      - name: JReleaser upload output
+        if: always() && steps.check.outputs.released != 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jreleaser-release
+          path: |
+            build/jreleaser/trace.log
+            build/jreleaser/output.properties
+
+  # A job of its own, so that "Re-run failed jobs" repeats only the bump and not the release. It runs no code of the library.
+  bump:
+    name: Bump to the next snapshot version
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Sets version=<next-version>-SNAPSHOT and pushes it to the branch the release runs from, re-applying the bump on top of it if it moved during the release.
+      # A push with GITHUB_TOKEN starts no build. So the next release needs a later commit, which is right: the bump alone is nothing to release.
+      # The GIT_CONFIG_* variables add a credential helper for the git commands of this step only. It reads the token from the environment, so the token
+      # is never written to a file.
       - name: Bump to the next snapshot version
         uses: $/.github/actions/bump-snapshot-version
         env:
-          GIT_PUSH_TOKEN: ${{ secrets.JRELEASER_GITHUB_TOKEN }}
+          GIT_PUSH_TOKEN: ${{ github.token }}
           GIT_CONFIG_COUNT: '1'
           GIT_CONFIG_KEY_0: credential.${{ github.server_url }}.helper
           GIT_CONFIG_VALUE_0: '!f() { if [ "$1" = get ]; then echo username=x-access-token; echo "password=${GIT_PUSH_TOKEN}"; fi; }; f'
@@ -186,12 +224,13 @@ jobs:
           next-version: ${{ inputs.next-version }}
           branch: ${{ github.ref_name }}
 
-      # After the bump: a failed upload must not skip it.
-      - name: JReleaser upload output
-        if: always() && steps.check.outputs.released != 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: jreleaser-release
-          path: |
-            build/jreleaser/trace.log
-            build/jreleaser/output.properties
+      - name: Say what is missing
+        if: failure()
+        env:
+          BRANCH: ${{ github.ref_name }}
+          NEXT_VERSION: ${{ inputs.next-version }}
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          echo "::error::The release v${RELEASE_VERSION} is complete. Only the version bump on ${BRANCH} is missing. If a rule of the repository refuses the push of" \
+            "GITHUB_TOKEN, set version=${NEXT_VERSION}-SNAPSHOT in gradle.properties by hand, if the file does not have it yet. Otherwise choose 'Re-run failed jobs'"
+          exit 1

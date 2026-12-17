@@ -1,0 +1,24 @@
+name: Check the workflow files before a release
+description: >-
+  Fails if the commit of this run adds or changes a file in .github/workflows compared with the default branch. GitHub refuses a release of such a commit to
+  GITHUB_TOKEN. JReleaser would find that out only after Maven Central has published the version. Run it in a clone made by actions/checkout, with the commit of
+  the run. The job has to grant contents: read.
+
+inputs:
+  default-branch:
+    description: The default branch of the repository, github.event.repository.default_branch.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # The GIT_CONFIG_* variables add a credential helper for the git commands of this step only, so that it works in a private repository too.
+    - name: Compare the workflow files with the default branch
+      shell: bash
+      env:
+        DEFAULT_BRANCH: ${{ inputs.default-branch }}
+        GIT_READ_TOKEN: ${{ github.token }}
+        GIT_CONFIG_COUNT: '1'
+        GIT_CONFIG_KEY_0: credential.${{ github.server_url }}.helper
+        GIT_CONFIG_VALUE_0: '!f() { if [ "$1" = get ]; then echo username=x-access-token; echo "password=${GIT_READ_TOKEN}"; fi; }; f'
+      run: bash "${GITHUB_ACTION_PATH}/check.sh"

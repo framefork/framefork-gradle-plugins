@@ -60,17 +60,20 @@ jobs:
           overwrite: true
 
   version-actions:
-    name: check-release and bump-snapshot-version actions
+    name: Version actions
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
 
       - name: Shellcheck
         # shellcheck is preinstalled on the ubuntu-24.04 runner image
-        run: shellcheck .github/actions/check-release/*.sh .github/actions/bump-snapshot-version/*.sh
+        run: shellcheck .github/actions/{check-release,check-workflow-files,bump-snapshot-version}/*.sh
 
       - name: Test check-release
         run: .github/actions/check-release/test.sh
+
+      - name: Test check-workflow-files
+        run: .github/actions/check-workflow-files/test.sh
 
       - name: Test bump-snapshot-version
         run: .github/actions/bump-snapshot-version/test.sh
@@ -94,6 +97,9 @@ jobs:
 
       - name: Stage the plugins
         run: ./gradlew publish -Pversion=1.2.3
+
+      - name: Test maven-repository-token
+        run: .github/actions/maven-repository-token/test.sh
 
       - name: Test check-release-source
         run: .github/actions/check-release-source/test.sh

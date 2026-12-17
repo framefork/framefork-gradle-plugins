@@ -1,7 +1,7 @@
 name: Shared release to maven.framefork.org
 
-# Builds, signs and attests one version, and attaches it as maven-repository.zip to a GitHub release. That does not publish it yet:
-# https://github.com/framefork/maven.framefork.org takes the zip from the release. Libraries that publish to Maven Central call
+# Builds, signs and attests one version, and attaches it as maven-repository.zip to a GitHub release. That does not publish it yet: the last job opens a
+# pull request in https://github.com/framefork/maven.framefork.org, and merging that one publishes the version. Libraries that publish to Maven Central call
 # shared-jreleaser-release.yml instead. The two are separate files, because GitHub refuses a called workflow at startup if any of its jobs asks for a
 # permission that the caller does not grant, even if that job would be skipped.
 #
@@ -11,6 +11,7 @@ name: Shared release to maven.framefork.org
 #   - be public, because GitHub attests files of private repositories only in its Enterprise Cloud plan
 #   - grant the calling job actions: read, attestations: write, contents: write and id-token: write
 #   - pass the three secrets below by name, not with `secrets: inherit`
+#   - have access to the organization variable RELEASE_APP_CLIENT_ID. Variables need not be passed
 #   - have a gradle-build.yml workflow that runs on every push to the branch it releases from
 #   - have one line version=<any version> in gradle.properties. The bump after the release sets it to <next-version>-SNAPSHOT
 #   - have a `publish` task that stages a complete Maven repository of this one version in build/staging-deploy, with at most 1,023 files in the zip,
@@ -38,10 +39,10 @@ on:
         description: The fingerprint of the key that signs the files, 40 upper-case hex digits. Public; the release stops if the secret key is another one.
         type: string
         required: true
-    # required only checks that a secret is passed, not that it has a value. The job sign stops on an empty key or passphrase, before anything is public.
+    # required only checks that a secret is passed, not that it has a value. The jobs app and sign stop on an empty one, before anything is public.
     secrets:
-      JRELEASER_GITHUB_TOKEN:
-        description: Pushes the version bump. Not GITHUB_TOKEN, because its push would start no build, and the next release needs a green one.
+      RELEASE_APP_PRIVATE_KEY:
+        description: The private key of the GitHub App that opens the pull request in framefork/maven.framefork.org. The App is installed only there.
         required: true
       JRELEASER_GPG_SECRET_KEY:
         description: The secret signing key, ASCII armored.
@@ -112,10 +113,24 @@ jobs:
           retention-days: 30
           overwrite: true
 
+  # Makes the same token as the job publish and throws it away. So a missing value or a wrong key stops the release before anything is public, and not after it.
+  # This job and publish are the only ones with the key of the App. Neither runs code of the library.
+  app:
+    name: Check the access to the Maven repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Make a token for framefork/maven.framefork.org
+        uses: $/.github/actions/maven-repository-token
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
   # The only job with the signing key. It has a job of its own, so that "Re-run failed jobs" takes the same signatures again and the zip stays the same.
   sign:
     name: Sign
-    needs: build
+    needs: [build, app]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions: {}
@@ -209,7 +224,7 @@ jobs:
           TAG: v${{ inputs.version }}
         run: |
           echo "Released [${TAG}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${TAG}). It is not in the Maven repository yet:" \
-            "that needs a record in [framefork/maven.framefork.org](https://github.com/framefork/maven.framefork.org)." >> "$GITHUB_STEP_SUMMARY"
+            "that needs the merge of its pull request in [framefork/maven.framefork.org](https://github.com/framefork/maven.framefork.org)." >> "$GITHUB_STEP_SUMMARY"
 
   bump:
     name: Bump to the next snapshot version
@@ -217,18 +232,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: read
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      # A push with GITHUB_TOKEN starts no build. So the next release needs a later commit, which is right: the bump alone is nothing to release.
       # The GIT_CONFIG_* variables add a credential helper for the git commands of this step only. It reads the token from the environment, so the token
       # is never written to a file.
       - name: Bump to the next snapshot version
         uses: $/.github/actions/bump-snapshot-version
         env:
-          GIT_PUSH_TOKEN: ${{ secrets.JRELEASER_GITHUB_TOKEN }}
+          GIT_PUSH_TOKEN: ${{ github.token }}
           GIT_CONFIG_COUNT: '1'
           GIT_CONFIG_KEY_0: credential.${{ github.server_url }}.helper
           GIT_CONFIG_VALUE_0: '!f() { if [ "$1" = get ]; then echo username=x-access-token; echo "password=${GIT_PUSH_TOKEN}"; fi; }; f'
@@ -236,3 +252,71 @@ jobs:
           released-version: ${{ inputs.version }}
           next-version: ${{ inputs.next-version }}
           branch: ${{ github.ref_name }}
+
+      - name: Say what is missing
+        if: failure()
+        env:
+          BRANCH: ${{ github.ref_name }}
+          NEXT_VERSION: ${{ inputs.next-version }}
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          echo "::error::The release v${RELEASE_VERSION} is complete. Only the version bump on ${BRANCH} is missing. If a rule of the repository refuses the push of" \
+            "GITHUB_TOKEN, set version=${NEXT_VERSION}-SNAPSHOT in gradle.properties by hand, if the file does not have it yet. Otherwise choose 'Re-run failed jobs'"
+          exit 1
+
+  # Runs the tools of framefork/maven.framefork.org from its main branch, and no code of the library. It runs also if the bump failed.
+  publish:
+    name: Open the pull request in the Maven repository
+    needs: [release, bump]
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      attestations: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: framefork/maven.framefork.org
+          ref: refs/heads/main
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The version that the checks of that repository use.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.16'
+
+      # Reads the zip of the release, with the token of this job and not with the one of the App. GITHUB_REPOSITORY_ID comes from GitHub and finds the library
+      # in libraries.toml, so a library cannot name another one.
+      - name: Check the release and make its record
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: python -B tools/propose_release.py record "$GITHUB_REPOSITORY_ID" "$RELEASE_VERSION"
+
+      - name: Make a token for framefork/maven.framefork.org
+        id: token
+        uses: $/.github/actions/maven-repository-token
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - name: Open the pull request
+        env:
+          APP_SLUG: ${{ steps.token.outputs.app-slug }}
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: credential.${{ github.server_url }}.helper
+          GIT_CONFIG_VALUE_0: '!f() { if [ "$1" = get ]; then echo username=x-access-token; echo "password=${GH_TOKEN}"; fi; }; f'
+        run: python -B tools/propose_release.py open "$GITHUB_REPOSITORY_ID" "$RELEASE_VERSION"
+
+      - name: Say what is missing
+        if: failure()
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          echo "::error::The release v${RELEASE_VERSION} is on GitHub. Only its pull request in framefork/maven.framefork.org is missing. Correct the cause" \
+            "above and choose 'Re-run failed jobs', or open the pull request yourself as the README there says"
+          exit 1
