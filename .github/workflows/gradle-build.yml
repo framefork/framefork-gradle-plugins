@@ -98,6 +98,9 @@ jobs:
       - name: Stage the plugins
         run: ./gradlew publish -Pversion=1.2.3
 
+      - name: Test maven-repository-token
+        run: .github/actions/maven-repository-token/test.sh
+
       - name: Test check-release-source
         run: .github/actions/check-release-source/test.sh
 

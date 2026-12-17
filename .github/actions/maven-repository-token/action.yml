@@ -1,0 +1,42 @@
+name: Make a token for framefork/maven.framefork.org
+description: >-
+  Makes a token of the GitHub App that opens the pull requests with the records of releases. It lasts one hour at most, is limited to that one repository, and
+  is revoked at the end of the job. Never use it in a job that runs code of a library: whoever has the private key can make such tokens at any time.
+
+inputs:
+  client-id:
+    description: The client id of the App. Public, the organization variable RELEASE_APP_CLIENT_ID.
+    required: true
+  private-key:
+    description: The private key of the App, the organization secret RELEASE_APP_PRIVATE_KEY.
+    required: true
+
+outputs:
+  token:
+    description: The token. It may push branches and open pull requests there.
+    value: ${{ steps.token.outputs.token }}
+  app-slug:
+    description: The name of the App, as GitHub shows it.
+    value: ${{ steps.token.outputs.app-slug }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check the two values
+      shell: bash
+      env:
+        CLIENT_ID: ${{ inputs.client-id }}
+        PRIVATE_KEY: ${{ inputs.private-key }}
+      run: bash "${GITHUB_ACTION_PATH}/check.sh"
+
+    # The permissions are named, so that this fails if the App lacks one of them, and so that the token never has more than these two.
+    - name: Make the token
+      id: token
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      with:
+        client-id: ${{ inputs.client-id }}
+        private-key: ${{ inputs.private-key }}
+        owner: framefork
+        repositories: maven.framefork.org
+        permission-contents: write
+        permission-pull-requests: write
