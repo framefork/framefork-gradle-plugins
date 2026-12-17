@@ -153,6 +153,8 @@ val functionalTestTask = tasks.register<Test>("functionalTest") {
     dependsOn("publishAllPublicationsToLocalPluginRepository")
     systemProperty("framefork.localPluginRepo", localPluginRepoDir.get().asFile.absolutePath)
     systemProperty("framefork.pluginVersion", version.toString())
+    // It takes the repositories from the README, as a consumer does.
+    inputs.file("README.md").withPathSensitivity(PathSensitivity.RELATIVE)
 
     // The consumer builds' Gradle home, outside build/ so that `clean` keeps its downloaded dependencies. CI caches its caches/modules-2.
     systemProperty("framefork.testKitDir", gradle.gradleUserHomeDir.resolve("framefork-testkit").absolutePath)
