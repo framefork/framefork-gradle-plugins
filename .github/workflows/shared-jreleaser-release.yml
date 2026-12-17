@@ -1,6 +1,6 @@
 name: Shared release using JReleaser
 
-# Called from the jreleaser-release.yml of this and of other repositories; RELEASING.md shows a caller. The calling job has to pass
+# Called from the jreleaser-release.yml of the libraries that publish to Maven Central; RELEASING.md shows a caller. The calling job has to pass
 # `secrets: inherit` and grant actions: read and contents: read. The calling repository needs:
 #   - a gradle-build.yml workflow that runs on every push to the branch it releases from
 #   - version=<version>-SNAPSHOT in gradle.properties

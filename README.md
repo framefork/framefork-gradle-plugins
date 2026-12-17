@@ -20,13 +20,18 @@ In the consumer's `settings.gradle.kts`:
 ```kotlin
 pluginManagement {
     repositories {
-        mavenCentral()
+        maven {
+            name = "framefork"
+            url = uri("https://maven.framefork.org")
+            content { includeGroupAndSubgroups("org.framefork.build") }
+        }
         gradlePluginPortal()
+        mavenCentral()
     }
 }
 
 plugins {
-    id("org.framefork.build") version "0.1.0"
+    id("org.framefork.build") version "0.8.0"
 }
 
 framefork {
@@ -36,6 +41,8 @@ framefork {
     // jspecifyMode = true  // NullAway JSpecify mode (default on)
 }
 ```
+
+The plugins are published on `https://maven.framefork.org`. Versions up to 0.7.3 are on Maven Central too. Keep the `content` filter: it stops Gradle from asking that server for anything but these plugins.
 
 The settings plugin discovers subprojects under `modules/` (published libraries) and `testing/` (internal test modules), so each module only declares which convention it wants — **version-less**, because the settings plugin puts them on the classpath:
 
@@ -83,9 +90,28 @@ plugins {
 }
 ```
 
-If a Kotlin module applies `auto-service` but neither backend, the build still succeeds but warns that `@AutoService` on its Kotlin classes registers nothing — see [Troubleshooting](docs/troubleshooting.md#auto-service-on-kotlin-classes-generates-no-service-entries).
+If a Kotlin module applies `auto-service` but neither backend, the build still succeeds but warns that `@AutoService` on its Kotlin classes registers nothing — see [Troubleshooting](docs/troubleshooting.md#autoservice-on-kotlin-classes-generates-no-service-entries).
 
 That's the whole consumer surface. No error-prone/nullaway/jspecify/auto-service versions, no `buildSrc`, no repeated toolchain wiring.
+
+### Accept only plugins signed by framefork
+
+Gradle plugins run code in your build. Two files make Gradle refuse a plugin of the group `org.framefork.build` that is not signed with framefork's key:
+
+1. Copy [`verification-metadata.xml`](docs/consumer/verification-metadata.xml) and [`verification-keyring.keys`](docs/consumer/verification-keyring.keys) into the directory `gradle/` of your repository.
+2. Compare the fingerprint of the key with `E845 7D2A 038F 2D3D AA29 9412 0FDC 1B69 A9BF A044`:
+
+   ```bash
+   gpg --show-keys --with-fingerprint gradle/verification-keyring.keys
+   ```
+
+3. Add this line to `gradle.properties`, so that the log says why Gradle refused a file:
+
+   ```properties
+   org.gradle.dependency.verification.console=verbose
+   ```
+
+The files exempt every other dependency from the check, so you do not have to maintain them. **The check needs the `content` filter from above:** without it, the server could also deliver other libraries, and nothing would check those. **Never run Gradle with `--write-verification-metadata`**, and do not let Renovate do it; see [Troubleshooting](docs/troubleshooting.md#dependency-verification-failed-for-orgframeforkbuild).
 
 ## The `framefork { }` knobs
 
@@ -120,7 +146,7 @@ To try an unreleased version against a real consumer without publishing, `publis
 - [Troubleshooting](docs/troubleshooting.md) — common adoption failures (annotation-library `-Werror` breaks, JDK-knob errors, javadoc doclint, Kotlin, dependency locking) and their fixes.
 - [Design decisions](docs/design-decisions.md) — why the suite is built the way it is (distribution, structure, the JDK model, the strictness stack, config-cache safety).
 - [Contributing](CONTRIBUTING.md) — building, testing, the codebase map, and the invariants a change must preserve.
-- [Releasing](RELEASING.md) — the Maven Central release procedure: pre-flight checks, triggering the workflow, and writing the changelog.
+- [Releasing](RELEASING.md) — the release procedure: running the workflow, publishing on `maven.framefork.org`, what to do when a job fails, and the changelog.
 
 ## License
 

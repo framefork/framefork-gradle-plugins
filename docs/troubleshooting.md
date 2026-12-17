@@ -69,8 +69,25 @@ Locking is opt-in: set `framefork { dependencyLocking = true }`. Then generate t
 
 The plugin's published Gradle module metadata declares `org.gradle.jvm.version = 21`, so the **Gradle daemon itself must run on JDK 21+** to even put the plugin on the buildscript classpath — this is independent of `minJavaVersion` and of which JDKs your toolchains/tests use, and it fails before any of your build logic runs. On CI this typically means the `setup-java` step's default `JAVA_HOME` is too old: with a multi-version `java-version:` list, the **last** entry becomes the default the daemon runs on — keep a 21+ JDK last. This has bitten three different workflow types during rollout (build matrices, dependency-submission jobs, anything else that runs `./gradlew`).
 
+## `Dependency verification failed` for `org.framefork.build`
+
+Gradle downloaded a plugin file that is not signed with framefork's key, or it got no signature. The check comes from `gradle/verification-metadata.xml`, see the [README](../README.md#accept-only-plugins-signed-by-framefork). With `org.gradle.dependency.verification.console=verbose` in `gradle.properties`, the log names the cause:
+
+- `Artifact was signed with key '…' but it wasn't found in any key server`, or `… but the key isn't in your trusted keys list`: another key signed the file.
+- `… but signature didn't match`: the file was changed after it was signed.
+- `checksum is missing from verification metadata`: the file has no signature, or Gradle could not download it.
+
+**Treat the first two as a possible attack.** Do not use the plugin, and report it to the maintainers.
+
+**Do not follow Gradle's advice to update `verification-metadata.xml`, and never run Gradle with `--write-verification-metadata`.** It adds the checksum of the refused file to `verification-metadata.xml`, and from then on every build accepts that file, whoever signed it. Renovate runs this command by itself when the file exists, so do not use Renovate in such a repository, and refuse a pull request that adds entries to the file.
+
+Gradle keeps a refused file in its cache. When the server delivers the right file again, run the build once with `--refresh-dependencies`. If it still fails, delete the directory `.gradle` of the project.
+
+The first build after you add the two files needs the network, because Gradle has to download the signatures.
+
 ## The plugin won't resolve at all
 
-- Ensure `mavenCentral()` is in `pluginManagement { repositories { … } }` in `settings.gradle.kts` (the plugin and its markers are on Maven Central).
+- `https://maven.framefork.org` has to be in `pluginManagement { repositories { … } }` in `settings.gradle.kts`, with its `content` filter; the [README](../README.md#usage) has the block. `mavenCentral()` alone finds only the versions up to 0.7.3.
+- **`Plugin … was not found` can also mean that the server cannot be reached.** Gradle does not mention the network in this message. Open `https://maven.framefork.org` in a browser. Builds whose Gradle cache has the plugin already are not affected.
 - The consumer must be on **Gradle 9.0+** (a Kotlin-DSL plugin built on Gradle 9 emits metadata only Gradle ≥ 8.11 can read; 9.0 is the supported floor).
 - The `library-*` plugins are applied **without** a version — adding one errors, because they come in on the classpath via the settings plugin.

@@ -1,108 +1,133 @@
 # Releasing
 
-Releases go to **Maven Central** via [JReleaser](https://jreleaser.org/), driven by the `jreleaser-release` GitHub Actions workflow. You trigger the workflow and then write the changelog; everything else runs in CI. Each step below says exactly what to run and how to confirm it worked, so either a person or an automated agent can follow it without prior context.
+A release has two parts, in two repositories:
+
+1. The workflow `release` in this repository builds, signs and attests the plugins and attaches them as `maven-repository.zip` to a GitHub release.
+2. A pull request in [framefork/maven.framefork.org](https://github.com/framefork/maven.framefork.org) adds a record of that release. Merging it publishes the version on `https://maven.framefork.org`.
+
+**Each part is final.** The GitHub release is immutable: its file and its tag cannot change, only its title and its text. A published version cannot be replaced either. A mistake always needs a new version.
+
+The examples below release version `0.8.0` and continue with `0.9.0`.
 
 ## Before releasing
 
-- **Release only a commit that has already passed CI.** A released version is immutable on Maven Central, so never release an unverified or a red commit. The commit being released is the current `HEAD` of `main`; it must be pushed and the `Run Checks via Gradle` workflow must be **green for that exact SHA**:
-
-  ```bash
-  # the SHA that will be released
-  git rev-parse origin/main
-
-  # the latest CI run on main — its headSha must equal the SHA above, and conclusion must be "success"
-  gh run list --repo framefork/framefork-gradle-plugins --workflow gradle-build.yml \
-    --branch main --limit 1 --json headSha,status,conclusion
-  ```
-
-  If the SHAs don't match, or `status` isn't `completed`, or `conclusion` isn't `success`, **do not release** — push/fix and wait for a green run first.
-
-- The `JRELEASER_*` secrets (GPG key + passphrase, Maven Central token, GitHub token) are configured as **framefork organization** secrets, visible to public repositories — nothing to set per release.
-
-- **Merge nothing into the branch until the release has finished.** GitHub puts the release tag on the head of the branch, at the end of the release. A commit that is merged meanwhile ends up in the tag, but not in the released artifacts.
-
-## 1. Trigger the release workflow
-
-Choose the release version and the next development version, then dispatch the workflow:
+The commit to release is the head of `main`. The workflow refuses a commit without a green `Run Checks via Gradle` run for its push, so check that first:
 
 ```bash
-gh workflow run jreleaser-release.yml \
-  --repo framefork/framefork-gradle-plugins \
-  -f version=0.2.0 \
-  -f nextVersion=0.3.0
+# the commit that will be released
+git ls-remote https://github.com/framefork/framefork-gradle-plugins.git refs/heads/main
+
+# the latest CI run on main: headSha must equal the commit above, and conclusion must be "success"
+gh run list --repo framefork/framefork-gradle-plugins --workflow gradle-build.yml \
+  --branch main --event push --limit 1 --json headSha,status,conclusion
 ```
 
-- `version` — the version to release. No `-SNAPSHOT` (Maven Central rejects snapshots, and released versions cannot be overwritten).
-- `nextVersion` — the next development version. After a successful release the workflow bumps `gradle.properties` to `<nextVersion>-SNAPSHOT` and pushes that commit to `main`.
+Do not merge a change of a file in `.github/workflows/` while a release runs. GitHub then refuses to create the release, because the workflow files of the released commit differ from those on `main`, and the workflow's token may not change workflow files. Other merges do no harm: the tag goes on the commit that was built.
 
-The workflow builds and stages the artifacts, then JReleaser signs them, deploys the plugin and its marker artifacts to Maven Central, creates a `v<version>` GitHub release, and pushes the version bump.
-
-### The version bump after the release
-
-The bump is the composite action [`.github/actions/bump-snapshot-version`](.github/actions/bump-snapshot-version/action.yml). It fetches `main`, changes `version=<version>-SNAPSHOT` in `gradle.properties` to `<nextVersion>-SNAPSHOT`, commits as `Framefork BOT` and pushes. If someone pushed to `main` while the release ran, the push is rejected and the action starts over from the new `main`, up to 5 attempts with a growing pause between them.
-
-- If `main` already has `<nextVersion>-SNAPSHOT`, the action does nothing, so it never adds a second bump commit.
-- If `main` has any other version, the action fails without changing anything: someone changed the version by hand, and you have to decide what it should be.
-- If all attempts fail, the release itself is already out: [finish it by hand](#if-the-release-fails-halfway).
-
-The checkout step sets `persist-credentials: false`, so no token is in `.git/config` while Gradle and JReleaser run. Only the bump step gives git the `JRELEASER_GITHUB_TOKEN`, which has to be allowed to push to the branch: its `GIT_CONFIG_*` environment variables add a credential helper that reads the token from the step's environment. The action's tests are `.github/actions/bump-snapshot-version/test.sh`, which CI runs together with shellcheck.
-
-## 2. Watch it finish
+## 1. Run the release workflow
 
 ```bash
-# find the run that was just started, then watch it to completion
-gh run list --repo framefork/framefork-gradle-plugins --workflow jreleaser-release.yml --limit 1
+gh workflow run release.yml --repo framefork/framefork-gradle-plugins -f version=0.8.0 -f nextVersion=0.9.0
+```
+
+- `version`: the version to release, without `-SNAPSHOT`. `gradle.properties` has to contain `version=<version>-SNAPSHOT`.
+- `nextVersion`: the next development version, without `-SNAPSHOT`.
+
+Find the run and wait for it:
+
+```bash
+gh run list --repo framefork/framefork-gradle-plugins --workflow release.yml --limit 1
 gh run watch <run-id> --repo framefork/framefork-gradle-plugins --exit-status
 ```
 
-Then confirm the artifacts:
+The workflow has four jobs:
+
+| Job | What it does | What it may do |
+| --- | --- | --- |
+| Build | Runs `./gradlew publish` and checks the result against the rules of Maven Central | Read the repository. It runs the project's code, so it gets no secret |
+| Sign | Signs every file with the framefork key | Use the signing key |
+| Attest and release | Packs the zip, attests it and every file in it, tags the commit and creates the GitHub release | Write to the repository and attest |
+| Bump to the next snapshot version | Pushes `version=<nextVersion>-SNAPSHOT` to `main` | Use the token that may push to `main` |
+
+### If a job fails
+
+Read the error first. As long as there is no GitHub release for the version, nothing is public.
+
+| What failed | What to do |
+| --- | --- |
+| Build | Fix the cause, push the fix, and start a new run with the same version |
+| Sign | Fix the cause, for example the secret, and choose "Re-run failed jobs" |
+| Attest and release, because the tag or the release exists with other contents | Release a new version. The run changed nothing |
+| Attest and release, for any other reason | Choose "Re-run failed jobs". It uses the same signatures, so the zip stays the same. If the release exists already, the job skips what is done |
+| Bump | The release is out and good. Choose "Re-run failed jobs", or change `version` in `gradle.properties` by hand |
+| Any job, because someone canceled the run | Choose "Re-run failed jobs". If the job "Attest and release" was canceled, look for a draft release of this version on the [releases page](https://github.com/framefork/framefork-gradle-plugins/releases) and delete it |
+
+**Use "Re-run failed jobs", not "Re-run all jobs" and not a new run, once the job Sign has passed.** Signing again gives other signatures and so another zip. If the release exists by then, the workflow refuses that zip and says "Release a new version". If the existing release comes from your first run, ignore that advice: the release is good, and only the version bump is missing. Do it by hand.
+
+If the job cannot create the release although everything before it worked, create it by hand within 30 days, with the zip that the run has kept. Your `gh` login needs the scope `workflow` if workflow files on `main` have changed since:
 
 ```bash
-# the plugin marker POM is live on Central (200 = published; 404 right after release is normal, Central sync lags — retry shortly)
-curl -s -o /dev/null -w "%{http_code}\n" \
-  "https://repo1.maven.org/maven2/org/framefork/build/org.framefork.build.gradle.plugin/0.2.0/org.framefork.build.gradle.plugin-0.2.0.pom"
-
-# the GitHub release exists
-gh release view v0.2.0 --repo framefork/framefork-gradle-plugins
+gh run download <run-id> --repo framefork/framefork-gradle-plugins --name maven-repository
+sha=$(gh run view <run-id> --repo framefork/framefork-gradle-plugins --json headSha --jq .headSha)
+gh release create v0.8.0 maven-repository.zip --repo framefork/framefork-gradle-plugins --target "$sha" --title v0.8.0 --generate-notes
 ```
 
-### If the release fails halfway
+Then set the next version in `gradle.properties` by hand. This works only if the step "Attest the zip and every file in it" was successful. Without the attestation, the Maven repository refuses the release.
 
-First find out how far it got: run the two checks above. Also look at the [deployments on Central](https://central.sonatype.com/publishing/deployments), where an upload can still be in progress.
+GitHub keeps the files of a run for 30 days, the signed ones included, and every GitHub user can download them. So a version that you give up after the job Sign is not secret.
 
-- **Nothing is on Central, and no deployment is in progress:** fix the cause and start a new release of the same version.
-- **The artifacts are on Central:** do not re-run the job. JReleaser refuses to deploy a version that Central already has, so a re-run never gets to the GitHub release and the version bump. Finish by hand, and skip the steps that are already done:
+### The version bump
 
-  1. Tag the commit that was released, which is the one the workflow run shows:
+The action [`bump-snapshot-version`](.github/actions/bump-snapshot-version/action.yml) pushes the next version to `main`. If someone pushed to `main` at the same time, it starts over from the new `main`, up to 5 times.
 
-     ```bash
-     sha=$(gh run view <run-id> --repo framefork/framefork-gradle-plugins --json headSha --jq .headSha)
-     git fetch origin
-     git tag v0.2.0 "$sha"
-     git push origin v0.2.0
-     ```
+- If `main` already has the next version, it does nothing.
+- If `main` has any other version, it fails without a change. Someone changed the version by hand, and you decide what it should be.
 
-  2. Create the GitHub release:
+### Secrets
 
-     ```bash
-     gh release create v0.2.0 --repo framefork/framefork-gradle-plugins --verify-tag --title v0.2.0 --generate-notes
-     ```
+The workflow uses three secrets of the framefork organization: `JRELEASER_GPG_SECRET_KEY` and `JRELEASER_GPG_PASSPHRASE` in the job Sign, and `JRELEASER_GITHUB_TOKEN` in the job Bump. The names come from the libraries that release with JReleaser and use the same secrets. The caller [`release.yml`](.github/workflows/release.yml) names the fingerprint of the key, and the job Sign stops if the secret is another key.
 
-  3. Set `version=<nextVersion>-SNAPSHOT` in `gradle.properties`, commit it and push it to `main`.
-
-## 3. Write the changelog
-
-JReleaser fills the GitHub release body with raw commit subjects — replace it with human-readable release notes. Write the notes to a file, then update the release:
+## 2. Check the GitHub release
 
 ```bash
-gh release edit v0.2.0 --repo framefork/framefork-gradle-plugins --notes-file RELEASE_NOTES.md
+gh release view v0.8.0 --repo framefork/framefork-gradle-plugins --json isImmutable,targetCommitish,assets --jq '{isImmutable, targetCommitish, assets: [.assets[].name]}'
+
+gh release download v0.8.0 --repo framefork/framefork-gradle-plugins --pattern maven-repository.zip
+gh attestation verify maven-repository.zip --repo framefork/framefork-gradle-plugins \
+  --signer-workflow framefork/framefork-gradle-plugins/.github/workflows/shared-maven-repository-release.yml
 ```
 
-Good notes describe **what changed for a consumer** — new or changed `framefork { }` knobs, new conventions or behavior, and anything that requires action to upgrade — not the internal commit list. See the [`v0.1.0` notes](https://github.com/framefork/framefork-gradle-plugins/releases/tag/v0.1.0) for the shape.
+`isImmutable` has to be `true`, and `maven-repository.zip` has to be the only asset.
+
+## 3. Publish it
+
+Add the record of the release in [framefork/maven.framefork.org](https://github.com/framefork/maven.framefork.org); its README describes how. **Merging that pull request publishes the version for good.**
+
+Then check that the plugin is there:
+
+```bash
+curl -fsS -o /dev/null -w '%{http_code}\n' \
+  https://maven.framefork.org/org/framefork/build/org.framefork.build.gradle.plugin/0.8.0/org.framefork.build.gradle.plugin-0.8.0.pom
+```
+
+## 4. Write the changelog
+
+GitHub fills the text of the release with a list of pull requests. Replace it with notes for the people who use the plugins. This is possible at any time, also on an immutable release. If the workflow files on `main` have changed since the release, your `gh` login needs the scope `workflow` (`gh auth refresh -s workflow`), otherwise GitHub answers 404:
+
+```bash
+gh release edit v0.8.0 --repo framefork/framefork-gradle-plugins --notes-file RELEASE_NOTES.md
+```
+
+Good notes describe **what changed for a consumer**: new or changed `framefork { }` knobs, new conventions or behavior, and everything that needs an action on an upgrade. See the [notes of `v0.1.0`](https://github.com/framefork/framefork-gradle-plugins/releases/tag/v0.1.0) for an example.
 
 ## Releasing the other framefork repositories
 
-The release job is the reusable workflow [`.github/workflows/shared-jreleaser-release.yml`](.github/workflows/shared-jreleaser-release.yml); its header lists what a repository needs for it. Another repository calls it from its own `.github/workflows/jreleaser-release.yml`, pinned to a release tag of this repository:
+This repository holds two reusable release workflows. Their headers list what a repository needs.
+
+- [`shared-jreleaser-release.yml`](.github/workflows/shared-jreleaser-release.yml) publishes to Maven Central with JReleaser. The framefork libraries use it.
+- [`shared-maven-repository-release.yml`](.github/workflows/shared-maven-repository-release.yml) makes a GitHub release for `maven.framefork.org`. This repository uses it.
+
+A library calls the first one from its own `.github/workflows/jreleaser-release.yml`, pinned to a release tag of this repository:
 
 ```yaml
 name: Release using JReleaser
@@ -129,5 +154,9 @@ jobs:
       next-version: ${{ inputs.nextVersion }}
     secrets: inherit
 ```
+
+For the second one, copy [`release.yml`](.github/workflows/release.yml) and replace `./` at the start of `uses:` with `framefork/framefork-gradle-plugins/`, and add `@v<version>` at the end, a version tag of this repository. **Do not use a commit hash or a branch there:** the GitHub release would be made, but the Maven repository refuses it, and it cannot be changed any more. Set `java-version` to the JDK of your repository, the `jdkVersion` in its `framefork { }` block.
+
+The second one can only release from a branch whose workflow files are the same as on the default branch. From a maintenance branch with other workflow files, the job "Attest and release" fails when it creates the release, because `GITHUB_TOKEN` may not do that. Nothing is public then. Create such a release [by hand](#if-a-job-fails), with a login that has the scope `workflow`.
 
 The other `shared-*.yml` workflows hold the build, the dependency submission and the publishing of test results. They work the same way; their inputs are described in the files. A caller has to grant every permission that the jobs of the shared workflow ask for.

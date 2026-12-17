@@ -1,0 +1,29 @@
+name: Compare with an existing release
+description: >-
+  Decides whether a release still has to be made, so that a repeated run never publishes other files under a version that exists. Fails if the tag
+  v<version> points to another commit, or if its GitHub release does not have exactly this zip. The job has to grant contents: read.
+
+inputs:
+  version:
+    description: The version to release, without the v of the tag.
+    required: true
+  zip:
+    description: The zip that the release has or will have as its file.
+    required: true
+
+outputs:
+  released:
+    description: "'true' if the release exists with this zip, 'false' if there is no release yet."
+    value: ${{ steps.compare.outputs.released }}
+
+runs:
+  using: composite
+  steps:
+    - name: Compare
+      id: compare
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ inputs.version }}
+        ZIP: ${{ inputs.zip }}
+      run: bash "${GITHUB_ACTION_PATH}/compare.sh" "$VERSION" "$ZIP"
