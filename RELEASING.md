@@ -148,7 +148,7 @@ on:
 
 permissions:
   actions: read
-  contents: read
+  contents: write
 
 jobs:
   release:
@@ -161,9 +161,20 @@ jobs:
 
 The [rules for the two versions](#1-run-the-release-workflow) are the same in both workflows.
 
+**When you raise `<tag>` from v0.7.3 or older,** change this in the library:
+
+- Grant `contents: write` in place of `contents: read`. Otherwise GitHub does not start the workflow at all.
+- The secret `JRELEASER_GITHUB_TOKEN` is not used any more.
+- Look at the rules of the branch that you release from. The version bump is pushed with the token of the job, which cannot be exempt from branch protection. If a rule refuses it, the release is still complete, and you set the version by hand.
+- In a private repository, set `release.github.milestone.close: false` in `jreleaser.yml`. JReleaser otherwise looks for milestones after the release, and the token of the job may not read them there.
+
+**A branch for an older line needs the same files in `.github/workflows/` as the default branch.** GitHub refuses a release of a commit that adds or changes one. The workflow checks that before it publishes anything. Copy changes of these files to the older branch too.
+
 ### If a release to Maven Central fails
 
-This workflow is a single job, so "Re-run failed jobs" starts from the beginning. JReleaser first uploads everything to Maven Central and waits for the result. Then it makes the tag and the GitHub release, and the version bump comes last. **A tag alone does not prove that the version is on Central:** JReleaser also goes on if Central fails at the very end, or takes longer than JReleaser waits. So look at the [deployments on Central](https://central.sonatype.com/publishing/deployments) and at the tags first:
+If only the job "Bump to the next snapshot version" failed, the release is complete: choose "Re-run failed jobs", or set the version by hand.
+
+Everything else is one job, so "Re-run failed jobs" starts it from the beginning. JReleaser first uploads everything to Maven Central and waits for the result. Then it makes the tag and the GitHub release. **A tag alone does not prove that the version is on Central:** JReleaser also goes on if Central fails at the very end, or takes longer than JReleaser waits. So look at the [deployments on Central](https://central.sonatype.com/publishing/deployments) and at the tags first:
 
 | How far it got | What to do |
 | --- | --- |
