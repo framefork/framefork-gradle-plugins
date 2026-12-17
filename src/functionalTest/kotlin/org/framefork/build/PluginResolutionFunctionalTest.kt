@@ -18,6 +18,8 @@ import java.io.File
  * resolve if the settings plugin's jar (pulled in from its published marker) is on the settings buildscript classpath,
  * so a green build here exercises the published-artifact path end to end: marker POM resolution plus the classpath
  * injection that makes the sub-plugins applyable version-less.
+ *
+ * The repositories come from the README, so its filter is tested too: consumers could not resolve an id that it leaves out.
  */
 class PluginResolutionFunctionalTest {
 
@@ -34,25 +36,16 @@ class PluginResolutionFunctionalTest {
 
     @Test
     fun `resolves the published settings plugin from a temp repo and applies a version-less sub-plugin`() {
-        val repoUri = File(pluginRepo).toURI()
-
         write(
             "settings.gradle.kts",
-            """
-            pluginManagement {
-                repositories {
-                    maven { url = uri("$repoUri") }
-                    gradlePluginPortal()
-                    mavenCentral()
+            pluginManagementFromReadme() +
+                """
+                plugins {
+                    id("org.framefork.build") version "$pluginVersion"
                 }
-            }
 
-            plugins {
-                id("org.framefork.build") version "$pluginVersion"
-            }
-
-            rootProject.name = "consumer"
-            """.trimIndent(),
+                rootProject.name = "consumer"
+                """.trimIndent(),
         )
         write("build.gradle.kts", "")
 
@@ -87,25 +80,16 @@ class PluginResolutionFunctionalTest {
 
     @Test
     fun `the auto-service feature plugin also resolves version-less from the published markers`() {
-        val repoUri = File(pluginRepo).toURI()
-
         write(
             "settings.gradle.kts",
-            """
-            pluginManagement {
-                repositories {
-                    maven { url = uri("$repoUri") }
-                    gradlePluginPortal()
-                    mavenCentral()
+            pluginManagementFromReadme() +
+                """
+                plugins {
+                    id("org.framefork.build") version "$pluginVersion"
                 }
-            }
 
-            plugins {
-                id("org.framefork.build") version "$pluginVersion"
-            }
-
-            rootProject.name = "consumer"
-            """.trimIndent(),
+                rootProject.name = "consumer"
+                """.trimIndent(),
         )
         write("build.gradle.kts", "")
 
@@ -136,6 +120,37 @@ class PluginResolutionFunctionalTest {
 
         assertEquals(TaskOutcome.SUCCESS, result.task(":foo:frameforkAutoServiceApplied")?.outcome, result.output)
         assertTrue(result.output.contains("FRAMEFORK auto-service applied=true"), result.output)
+    }
+
+    // The other tests resolve only the marker of the settings plugin. This one resolves the marker of every id, so an id that the filter leaves out fails here.
+    @Test
+    fun `every published plugin id resolves through the repository filter of the README`() {
+        val pluginIds = File(pluginRepo).walk()
+            .filter { it.name == pluginVersion && it.parentFile.name.endsWith(".gradle.plugin") }
+            .map { it.parentFile.name.removeSuffix(".gradle.plugin") }
+            .sorted()
+            .toList()
+        assertTrue("org.framefork.build" in pluginIds, "no marker of org.framefork.build in $pluginRepo, found $pluginIds")
+
+        write("settings.gradle.kts", pluginManagementFromReadme())
+        write("build.gradle.kts", pluginIds.joinToString("\n", "plugins {\n", "\n}\n") { """id("$it") version "$pluginVersion" apply false""" })
+
+        val result = frameforkRunner()
+            .withProjectDir(consumerDir)
+            .withArguments("help", "--stacktrace")
+            .build()
+
+        assertEquals(TaskOutcome.SUCCESS, result.task(":help")?.outcome, result.output)
+    }
+
+    /** The `pluginManagement` block that the README tells consumers to copy, with the local repository in place of the public address. */
+    private fun pluginManagementFromReadme(): String {
+        val start = "pluginManagement {\n"
+        val end = "\n}\n"
+        val publicAddress = "https://maven.framefork.org"
+        val block = start + File("README.md").readText().substringAfter(start, "").substringBefore(end) + end
+        require(publicAddress in block) { "README.md has no pluginManagement block with $publicAddress" }
+        return block.replace(publicAddress, File(pluginRepo).toURI().toString())
     }
 
     private fun write(relativePath: String, content: String) {

@@ -36,6 +36,7 @@ jobs:
       # shellcheck is preinstalled on the runner image, so actionlint also checks the shell scripts in run: steps.
       # actionlint 1.7.12 does not know the `uses: $/<path>` form, which refers to an action in the repository the workflow file comes from,
       # and reports it as an action reference without a ref. The ignore matches only that form; a real reference without a ref still fails.
+      # It does not know job.workflow_ref either, which GitHub documents in its reference of the contexts. The second ignore matches only that property.
       - name: Run actionlint
         run: |
-          "$RUNNER_TEMP/actionlint" -color -ignore 'specifying action "\$/'
+          "$RUNNER_TEMP/actionlint" -color -ignore 'specifying action "\$/' -ignore '^property "workflow_ref" is not defined in object type \{check_run_id'

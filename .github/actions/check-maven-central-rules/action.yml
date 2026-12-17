@@ -1,0 +1,23 @@
+name: Check a staged Maven repository against the rules of Maven Central
+description: >-
+  Fails if Maven Central would refuse the staged files: a POM without the required metadata or with <repositories>, or a jar without sources or
+  javadoc. Runs JReleaser's dry run on a copy, with settings that cannot publish anything. Before that it tries whether pack-maven-repository would pack the
+  files, which also checks the form of the version, the checksums and the coordinates. Run it before the files are signed. Needs a JDK.
+
+inputs:
+  directory:
+    description: The staged Maven repository.
+    required: true
+  version:
+    description: The version that every file has to belong to.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Check
+      shell: bash
+      env:
+        DIRECTORY: ${{ inputs.directory }}
+        VERSION: ${{ inputs.version }}
+      run: bash "${GITHUB_ACTION_PATH}/check.sh" "$DIRECTORY" "$VERSION"

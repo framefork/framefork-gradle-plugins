@@ -1,19 +1,19 @@
 name: Shared release using JReleaser
 
-# Called from the jreleaser-release.yml of this and of other repositories; RELEASING.md shows a caller. The calling job has to pass
+# Called from the jreleaser-release.yml of the libraries that publish to Maven Central; RELEASING.md shows a caller. The calling job has to pass
 # `secrets: inherit` and grant actions: read and contents: read. The calling repository needs:
 #   - a gradle-build.yml workflow that runs on every push to the branch it releases from
-#   - version=<version>-SNAPSHOT in gradle.properties
+#   - one line version=<any version> in gradle.properties. The bump after the release sets it to <next-version>-SNAPSHOT
 #   - jreleaser=<JReleaser version> in .sdkmanrc, and a jreleaser.yml that deploys what `./gradlew publish` stages
 on:
   workflow_call:
     inputs:
       version:
-        description: The version to release, without -SNAPSHOT.
+        description: The version to release, three numbers that follow a released version. After 0.7.3 that is 0.7.4, 0.8.0 or 1.0.0.
         type: string
         required: true
       next-version:
-        description: The next development version, without -SNAPSHOT (the workflow adds it).
+        description: The next development version, three numbers like 0.9.0, without -SNAPSHOT (the workflow adds it).
         type: string
         required: true
       java-version:
@@ -72,25 +72,6 @@ jobs:
             exit 1
           fi
 
-      # Central is immutable — never release a SHA that gradle-build hasn't proven green. Checks are deliberately not re-run here.
-      # Only a build of a push to this branch counts: one of a pull request would let a release run from a branch that nobody merged.
-      - name: Require green gradle-build for this commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          run=$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/workflows/gradle-build.yml/runs" \
-            -f head_sha="$GITHUB_SHA" -f branch="$GITHUB_REF_NAME" -f event=push -f per_page=1 --jq '.workflow_runs[0] // empty')
-          if [ -z "$run" ]; then
-            echo "::error::no gradle-build run exists for a push of ${GITHUB_SHA} to ${GITHUB_REF_NAME} — push it and let CI finish first"
-            exit 1
-          fi
-          status=$(jq -r '.status' <<<"$run")
-          conclusion=$(jq -r '.conclusion' <<<"$run")
-          if [ "$status" != "completed" ] || [ "$conclusion" != "success" ]; then
-            echo "::error::gradle-build for ${GITHUB_SHA} is status=${status} conclusion=${conclusion} — refusing to release"
-            exit 1
-          fi
-
       # No credential stays in .git/config, so the Gradle build and JReleaser cannot read one from there. The steps that talk to the remote get
       # a token through their own environment.
       - name: Checkout
@@ -99,33 +80,18 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # The version bump checks the same, but it runs after the release is on Central, where nothing can be taken back.
-      - name: Check the versions
-        env:
-          RELEASE_VERSION: ${{ inputs.version }}
-          NEXT_VERSION: ${{ inputs.next-version }}
-        run: |
-          if [ "$GITHUB_REF_TYPE" != "branch" ]; then
-            echo "::error::the release has to run from a branch, because the version bump is pushed to it"
-            exit 1
-          fi
-          for version in "$RELEASE_VERSION" "$NEXT_VERSION"; do
-            if ! [[ "$version" =~ ^[0-9A-Za-z.+-]+$ ]] || [[ "$version" == *-SNAPSHOT ]]; then
-              printf '::error::%q is not a version: it has to consist of [0-9A-Za-z.+-] and not end with -SNAPSHOT\n' "$version"
-              exit 1
-            fi
-          done
-          if [ "$RELEASE_VERSION" = "$NEXT_VERSION" ]; then
-            echo "::error::the next version has to differ from the released one"
-            exit 1
-          fi
-          current=$(grep -E '^version=' gradle.properties || true)
-          if [ "$current" != "version=${RELEASE_VERSION}-SNAPSHOT" ]; then
-            printf '::error::gradle.properties has %q, expected version=%s-SNAPSHOT\n' "$current" "$RELEASE_VERSION"
-            exit 1
-          fi
+      # The version bump checks the versions too, but it runs after the release is on Central, where nothing can be taken back.
+      # A repeated run starts from the beginning. If an earlier attempt has made the tag, JReleaser is done with Central and has made the GitHub release,
+      # which it would delete and make again (overwrite: true). Then every step with this condition is skipped, and only the version bump runs.
+      - name: Check that the release may start
+        id: check
+        uses: $/.github/actions/check-release
+        with:
+          version: ${{ inputs.version }}
+          next-version: ${{ inputs.next-version }}
 
       - name: Check Maven Central availability
+        if: steps.check.outputs.released != 'true'
         run: |
           COMPONENTS_JSON=$(curl -sf https://status.maven.org/api/v2/components.json)
 
@@ -145,6 +111,7 @@ jobs:
           check_component "Cloudflare CDN/Cache"
 
       - name: Set up Java and Gradle
+        if: steps.check.outputs.released != 'true'
         uses: $/.github/actions/setup-gradle-build
         with:
           cache-name: build
@@ -152,11 +119,13 @@ jobs:
           java-version: ${{ inputs.java-version }}
 
       - name: Gradle build and publish to local
+        if: steps.check.outputs.released != 'true'
         env:
           RELEASE_VERSION: ${{ inputs.version }}
         run: ./gradlew publish -Pversion="${RELEASE_VERSION}"
 
       - name: Read JReleaser version from .sdkmanrc
+        if: steps.check.outputs.released != 'true'
         id: jreleaser-version
         run: |
           version=$(grep '^jreleaser=' .sdkmanrc | cut -d= -f2)
@@ -170,6 +139,7 @@ jobs:
       # tag, but not in the artifacts. This narrows the window and does not close it: JReleaser creates the tag only after Central has published.
       # The job's read-only token lets git read the branch of a private repository too, through a credential helper set up like in the bump step.
       - name: Check that the branch did not move during the build
+        if: steps.check.outputs.released != 'true'
         env:
           GIT_READ_TOKEN: ${{ github.token }}
           GIT_CONFIG_COUNT: '1'
@@ -183,6 +153,7 @@ jobs:
           fi
 
       - name: JReleaser full-release
+        if: steps.check.outputs.released != 'true'
         uses: jreleaser/release-action@90ac653bb9c79d11179e65d81499f3f34527dcd5 # 2.5.0
         with:
           version: ${{ steps.jreleaser-version.outputs.version }}
@@ -217,7 +188,7 @@ jobs:
 
       # After the bump: a failed upload must not skip it.
       - name: JReleaser upload output
-        if: always()
+        if: always() && steps.check.outputs.released != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: jreleaser-release

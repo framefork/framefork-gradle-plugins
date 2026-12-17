@@ -24,6 +24,7 @@ export BUMP_SNAPSHOT_RETRY_DELAY_SECONDS=0
 failures=0
 current_test=''
 case_dir=''
+released_commit=''
 
 check() {
     local description="$1"
@@ -58,7 +59,9 @@ setup_case() {
     git -C "${case_dir}/seed" add gradle.properties
     git -C "${case_dir}/seed" commit --quiet -m 'initial'
     git -C "${case_dir}/seed" push --quiet origin HEAD:main
-    git clone --quiet "${case_dir}/origin.git" "${case_dir}/work"
+    # Only the released commit, like actions/checkout in the shared workflow for maven.framefork.org.
+    git clone --quiet --depth 1 "file://${case_dir}/origin.git" "${case_dir}/work"
+    released_commit="$(origin_head)"
     git clone --quiet "${case_dir}/origin.git" "${case_dir}/other"
 }
 
@@ -86,13 +89,18 @@ EOF
     chmod +x "${case_dir}/work/.git/hooks/pre-push"
 }
 
+# A colleague changes gradle.properties on main during the release.
+push_change() { # push_change SED-EXPRESSION
+    (cd "${case_dir}/other" && sed -i "$1" gradle.properties && git commit --quiet -am 'a change during the release' && git push --quiet origin HEAD:main)
+}
+
 # Runs the script in the work clone; sets bump_status and leaves the output in ${case_dir}/output.
 run_bump() {
     local released="$1" next="$2" branch="${3-main}" attempts="${4-}"
     bump_status=0
     (
         cd "${case_dir}/work"
-        RELEASED_VERSION="$released" NEXT_VERSION="$next" BRANCH="$branch" ATTEMPTS="$attempts" bash "$script"
+        RELEASED_VERSION="$released" NEXT_VERSION="$next" RELEASED_COMMIT="$released_commit" BRANCH="$branch" ATTEMPTS="$attempts" bash "$script"
     ) > "${case_dir}/output" 2>&1 || bump_status=$?
     sed 's/^/    | /' "${case_dir}/output"
 }
@@ -168,19 +176,82 @@ test_rerun_is_idempotent() {
     check 'exactly one bump commit' equals "$(origin_git log --format=%s main | grep -c 'chore: bump version')" 1
 }
 
-test_unexpected_version_fails_without_touching_origin() {
-    setup_case '0.5.1-SNAPSHOT'
+test_released_version_is_not_the_one_in_the_file() {
+    setup_case '0.8.0-SNAPSHOT'
+    run_bump 1.0.0 1.1.0
+    check 'exits 0' succeeded
+    check 'origin has the next snapshot version' origin_properties_are '1.1.0-SNAPSHOT'
+    # The job is repeated: its checkout is the released commit again.
+    local after_first
+    after_first="$(origin_head)"
+    git -C "${case_dir}/work" reset --quiet --hard "$released_commit"
+    run_bump 1.0.0 1.1.0
+    check 'a repeated job exits 0' succeeded
+    check 'a repeated job does not move origin' equals "$(origin_head)" "$after_first"
+}
+
+test_patch_release_while_the_branch_has_the_next_version_already() {
+    setup_case '0.8.0-SNAPSHOT'
+    run_bump 0.7.4 0.8.0
+    check 'exits 0' succeeded
+    check 'says there is nothing to do' output_contains 'already has version=0.8.0-SNAPSHOT'
+    check 'origin is unchanged' equals "$(origin_head)" "$released_commit"
+}
+
+test_version_changed_during_the_release_fails_without_touching_origin() {
+    local changed
+    for changed in 0.7.0-SNAPSHOT 0.5.0 0.5.0-SNAPSHOTx; do
+        rm -rf "${work_root:?}/${current_test}"
+        setup_case '0.5.0-SNAPSHOT'
+        push_change "s/^version=.*/version=${changed}/"
+        local before
+        before="$(origin_head)"
+        run_bump 0.5.0 0.6.0
+        check 'exits non-zero' failed
+        check 'error names the found and the expected version' output_contains "has version=${changed}, but the released commit has 0.5.0-SNAPSHOT"
+        check 'origin is unchanged' equals "$(origin_head)" "$before"
+    done
+}
+
+test_next_version_set_by_hand_during_the_release() {
+    setup_case '0.5.0-SNAPSHOT'
+    push_change 's/^version=.*/version=0.6.0-SNAPSHOT/'
     local before
     before="$(origin_head)"
     run_bump 0.5.0 0.6.0
-    check 'exits non-zero' failed
-    check 'error names the found and the expected version' output_contains 'has version=0.5.1-SNAPSHOT, expected 0.5.0-SNAPSHOT'
+    check 'exits 0' succeeded
     check 'origin is unchanged' equals "$(origin_head)" "$before"
+}
+
+test_no_version_line_fails() {
+    setup_case '0.5.0-SNAPSHOT'
+    push_change '/^version=/d'
+    run_bump 0.5.0 0.6.0
+    check 'exits non-zero' failed
+    check 'error says why' output_contains "on main has no 'version=' line"
+    released_commit="$(origin_head)"
+    git -C "${case_dir}/work" fetch --quiet origin main
+    run_bump 0.5.0 0.6.0
+    check 'exits non-zero' failed
+    check 'error names the released commit' output_contains "on the released commit has no 'version=' line"
+    check 'origin is unchanged' equals "$(origin_head)" "$released_commit"
+}
+
+test_unknown_released_commit_fails() {
+    setup_case '0.5.0-SNAPSHOT'
+    local before
+    before="$(origin_head)"
+    for released_commit in '' main HEAD "${before:0:12}" "${before//[0-9a-f]/1}"; do
+        run_bump 0.5.0 0.6.0
+        check "released commit '${released_commit}': exits non-zero" failed
+        check 'origin is unchanged' equals "$(origin_head)" "$before"
+    done
+    check 'error says why' output_contains 'is not in this clone'
 }
 
 test_duplicate_version_line_fails() {
     setup_case '0.5.0-SNAPSHOT'
-    (cd "${case_dir}/other" && echo 'version=0.5.0-SNAPSHOT' >> gradle.properties && git commit --quiet -am 'duplicate' && git push --quiet origin HEAD:main)
+    push_change '$ a version=0.5.0-SNAPSHOT'
     local before
     before="$(origin_head)"
     run_bump 0.5.0 0.6.0
@@ -215,6 +286,14 @@ test_rejects_invalid_input() {
         '0.5.0|0.6.0$(touch pwned)|main|'
         '0.5.0|0.6.0&|main|'
         '0.5.0|0.6.0-SNAPSHOT|main|'
+        '0.5|0.6.0|main|'
+        '0.5.0|0.6|main|'
+        '0.5.0|1.0.0-RC1|main|'
+        '0.5.0|1.0.0-rc-1|main|'
+        '0.5.0|v0.6.0|main|'
+        '0.5.0|0.06.0|main|'
+        '0.5.0|0.6.0.1|main|'
+        '0.5.0| 0.6.0|main|'
         '0.5.0|0.5.0|main|'
         '0.5.0|0.6.0||'
         '0.5.0|0.6.0|bad..branch|'
@@ -231,6 +310,14 @@ test_rejects_invalid_input() {
     done
     check 'nothing was executed from an input' test ! -e "${case_dir}/work/pwned"
 
+    for next in 0.8.0 10.20.30; do
+        rm -rf "${work_root:?}/${current_test}"
+        setup_case '0.5.0-SNAPSHOT'
+        run_bump 0.5.0 "$next"
+        check "accepts ${next}" origin_properties_are "${next}-SNAPSHOT"
+    done
+    before="$(origin_head)"
+
     echo "  input: next-version with a newline followed by a workflow command"
     run_bump 0.5.0 $'0.6.0\n::warning::injected' main
     check 'exits non-zero' failed
@@ -242,7 +329,12 @@ for current_test in \
     test_bumps_and_pushes \
     test_retries_after_a_concurrent_push \
     test_rerun_is_idempotent \
-    test_unexpected_version_fails_without_touching_origin \
+    test_released_version_is_not_the_one_in_the_file \
+    test_patch_release_while_the_branch_has_the_next_version_already \
+    test_version_changed_during_the_release_fails_without_touching_origin \
+    test_next_version_set_by_hand_during_the_release \
+    test_no_version_line_fails \
+    test_unknown_released_commit_fails \
     test_duplicate_version_line_fails \
     test_gives_up_after_the_last_attempt \
     test_rejects_invalid_input; do

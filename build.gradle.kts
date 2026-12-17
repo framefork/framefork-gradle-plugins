@@ -77,7 +77,7 @@ val localPluginRepoDir = layout.buildDirectory.dir("local-plugin-repository")
 
 publishing {
     // java-gradle-plugin generates the `pluginMaven` publication plus one `*PluginMarkerMaven` marker per registered
-    // plugin id. Maven Central requires full POM metadata and GPG signatures on every one of them, markers included,
+    // plugin id. Maven Central's rules, which every release is checked against, require full POM metadata on every one of them, markers included,
     // so the POM is configured across all publications rather than only the main jar.
     publications {
         withType<MavenPublication>().configureEach {
@@ -123,7 +123,7 @@ publishing {
             name = "localPlugin"
             url = uri(localPluginRepoDir)
         }
-        // JReleaser deploys this staging tree to Maven Central; cleanAllPublications wipes it before each publish run.
+        // The release workflow signs this staging tree and packs it into the zip of the GitHub release; cleanAllPublications wipes it before each publish run.
         maven {
             name = "staging"
             url = uri(layout.buildDirectory.dir("staging-deploy"))
@@ -153,6 +153,8 @@ val functionalTestTask = tasks.register<Test>("functionalTest") {
     dependsOn("publishAllPublicationsToLocalPluginRepository")
     systemProperty("framefork.localPluginRepo", localPluginRepoDir.get().asFile.absolutePath)
     systemProperty("framefork.pluginVersion", version.toString())
+    // It takes the repositories from the README, as a consumer does.
+    inputs.file("README.md").withPathSensitivity(PathSensitivity.RELATIVE)
 
     // The consumer builds' Gradle home, outside build/ so that `clean` keeps its downloaded dependencies. CI caches its caches/modules-2.
     systemProperty("framefork.testKitDir", gradle.gradleUserHomeDir.resolve("framefork-testkit").absolutePath)

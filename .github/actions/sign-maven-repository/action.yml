@@ -1,0 +1,18 @@
+name: Sign a staged Maven repository
+description: >-
+  Writes a detached, armored SHA-512 signature (.asc) next to every jar, POM and module file. Takes the key from the environment variables
+  SIGNING_SECRET_KEY (armored), SIGNING_PASSPHRASE and SIGNING_KEY_FINGERPRINT (public). Run it in a job that runs no code of the project.
+
+inputs:
+  directory:
+    description: The staged Maven repository.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Sign
+      shell: bash
+      env:
+        DIRECTORY: ${{ inputs.directory }}
+      run: bash "${GITHUB_ACTION_PATH}/sign.sh" "$DIRECTORY"

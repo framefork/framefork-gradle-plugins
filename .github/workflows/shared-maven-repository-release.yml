@@ -1,0 +1,238 @@
+name: Shared release to maven.framefork.org
+
+# Builds, signs and attests one version, and attaches it as maven-repository.zip to a GitHub release. That does not publish it yet:
+# https://github.com/framefork/maven.framefork.org takes the zip from the release. Libraries that publish to Maven Central call
+# shared-jreleaser-release.yml instead. The two are separate files, because GitHub refuses a called workflow at startup if any of its jobs asks for a
+# permission that the caller does not grant, even if that job would be skipped.
+#
+# A repository that calls this workflow has to
+#   - call it with a version tag of this repository, as `@v<version>`. framefork/maven.framefork.org refuses a release that was made by this workflow from a
+#     commit hash or a branch other than main, so the job build refuses that too. Only this repository itself calls it without a tag, on main
+#   - be public, because GitHub attests files of private repositories only in its Enterprise Cloud plan
+#   - grant the calling job actions: read, attestations: write, contents: write and id-token: write
+#   - pass the three secrets below by name, not with `secrets: inherit`
+#   - have a gradle-build.yml workflow that runs on every push to the branch it releases from
+#   - have one line version=<any version> in gradle.properties. The bump after the release sets it to <next-version>-SNAPSHOT
+#   - have a `publish` task that stages a complete Maven repository of this one version in build/staging-deploy, with at most 1,023 files in the zip,
+#     because GitHub attests 1,024 files at once
+#   - have an entry in libraries.toml of framefork/maven.framefork.org
+#   - release from its default branch. framefork/maven.framefork.org accepts no other, so the job build refuses them. Releases to Maven Central, with
+#     shared-jreleaser-release.yml, can come from any branch
+# .github/workflows/release.yml is an example. RELEASING.md says what to do when a job fails.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The version to release, three numbers that follow a released version. After 0.7.3 that is 0.7.4, 0.8.0 or 1.0.0.
+        type: string
+        required: true
+      next-version:
+        description: The next development version, three numbers like 0.9.0, without -SNAPSHOT (the workflow adds it).
+        type: string
+        required: true
+      java-version:
+        description: The JDK that Gradle and the compiler run on. Use the repository's framefork { jdkVersion }.
+        type: string
+        default: '25'
+      signing-key:
+        description: The fingerprint of the key that signs the files, 40 upper-case hex digits. Public; the release stops if the secret key is another one.
+        type: string
+        required: true
+    # required only checks that a secret is passed, not that it has a value. The job sign stops on an empty key or passphrase, before anything is public.
+    secrets:
+      JRELEASER_GITHUB_TOKEN:
+        description: Pushes the version bump. Not GITHUB_TOKEN, because its push would start no build, and the next release needs a green one.
+        required: true
+      JRELEASER_GPG_SECRET_KEY:
+        description: The secret signing key, ASCII armored.
+        required: true
+      JRELEASER_GPG_PASSPHRASE:
+        description: The passphrase of the signing key.
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: maven-repository-release
+  cancel-in-progress: false
+
+jobs:
+  # The only job that runs code of the library. It must not mention a secret, not even to check that it is set, because GitHub gives a job every secret
+  # that it mentions.
+  build:
+    name: Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+    env:
+      GRADLE_OPTS: "-Dorg.gradle.console=plain -Dorg.gradle.daemon=false -Dorg.gradle.logging.stacktrace=all"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check that maven.framefork.org accepts releases from here
+        uses: $/.github/actions/check-release-source
+        with:
+          default-branch: ${{ github.event.repository.default_branch }}
+          workflow-ref: ${{ job.workflow_ref }}
+
+      - name: Check that the release may start
+        uses: $/.github/actions/check-release
+        with:
+          version: ${{ inputs.version }}
+          next-version: ${{ inputs.next-version }}
+
+      - name: Set up Java and Gradle
+        uses: $/.github/actions/setup-gradle-build
+        with:
+          cache-name: build
+          save-cache: 'false'
+          java-version: ${{ inputs.java-version }}
+
+      - name: Stage the artifacts
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: ./gradlew publish -Pversion="${RELEASE_VERSION}"
+
+      # A released zip cannot be corrected, so it has to be good enough for Maven Central now, even if it never goes there.
+      - name: Check the rules of Maven Central
+        uses: $/.github/actions/check-maven-central-rules
+        with:
+          directory: build/staging-deploy
+          version: ${{ inputs.version }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: staged
+          path: build/staging-deploy
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
+
+  # The only job with the signing key. It has a job of its own, so that "Re-run failed jobs" takes the same signatures again and the zip stays the same.
+  sign:
+    name: Sign
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: staged
+          path: staged
+
+      - name: Sign
+        uses: $/.github/actions/sign-maven-repository
+        env:
+          SIGNING_SECRET_KEY: ${{ secrets.JRELEASER_GPG_SECRET_KEY }}
+          SIGNING_PASSPHRASE: ${{ secrets.JRELEASER_GPG_PASSPHRASE }}
+          SIGNING_KEY_FINGERPRINT: ${{ inputs.signing-key }}
+        with:
+          directory: staged
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed
+          path: staged
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
+
+  # Checks out nothing: code of the library that runs here could attest anything in the name of this workflow.
+  release:
+    name: Attest and release
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      attestations: write
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed
+          path: signed
+
+      - name: Pack
+        uses: $/.github/actions/pack-maven-repository
+        with:
+          directory: signed
+          version: ${{ inputs.version }}
+          output: maven-repository.zip
+
+      - name: Compare with an existing release
+        id: existing
+        uses: $/.github/actions/compare-existing-release
+        with:
+          version: ${{ inputs.version }}
+          zip: maven-repository.zip
+
+      # For a release that has to be finished by hand.
+      - name: Keep the zip
+        if: steps.existing.outputs.released == 'false'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: maven-repository
+          path: maven-repository.zip
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
+
+      - name: Unpack the zip to attest its files
+        if: steps.existing.outputs.released == 'false'
+        run: unzip -q maven-repository.zip -d packed
+
+      # framefork/maven.framefork.org checks the zip. The files in it are attested too, so that anybody can verify a jar that comes from there.
+      - name: Attest the zip and every file in it
+        if: steps.existing.outputs.released == 'false'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            maven-repository.zip
+            packed/**
+
+      # Tags the released commit, not the head of the branch. gh makes a draft, uploads the zip and then publishes, so there is never a release without it.
+      - name: Create the GitHub release
+        if: steps.existing.outputs.released == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ inputs.version }}
+        run: gh release create "$TAG" maven-repository.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --generate-notes
+
+      - name: Say what comes next
+        env:
+          TAG: v${{ inputs.version }}
+        run: |
+          echo "Released [${TAG}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${TAG}). It is not in the Maven repository yet:" \
+            "that needs a record in [framefork/maven.framefork.org](https://github.com/framefork/maven.framefork.org)." >> "$GITHUB_STEP_SUMMARY"
+
+  bump:
+    name: Bump to the next snapshot version
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The GIT_CONFIG_* variables add a credential helper for the git commands of this step only. It reads the token from the environment, so the token
+      # is never written to a file.
+      - name: Bump to the next snapshot version
+        uses: $/.github/actions/bump-snapshot-version
+        env:
+          GIT_PUSH_TOKEN: ${{ secrets.JRELEASER_GITHUB_TOKEN }}
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: credential.${{ github.server_url }}.helper
+          GIT_CONFIG_VALUE_0: '!f() { if [ "$1" = get ]; then echo username=x-access-token; echo "password=${GIT_PUSH_TOKEN}"; fi; }; f'
+        with:
+          released-version: ${{ inputs.version }}
+          next-version: ${{ inputs.next-version }}
+          branch: ${{ github.ref_name }}

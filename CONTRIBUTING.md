@@ -59,4 +59,4 @@ Everything is **binary Kotlin** under `src/main/kotlin/org/framefork/build/` —
 
 ## Releasing
 
-See the [**Releasing**](README.md#releasing) section of the README — releases go to Maven Central via the `jreleaser-release` workflow, and must only ever be triggered on a commit that already passed CI.
+See [RELEASING.md](RELEASING.md). The `release` workflow makes a GitHub release from a commit that has passed CI, and a pull request in [framefork/maven.framefork.org](https://github.com/framefork/maven.framefork.org) publishes it.

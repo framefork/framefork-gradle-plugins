@@ -16,7 +16,7 @@ import java.io.Serializable
  * by [LibraryInternalPlugin] — internal/testing modules must never publish).
  *
  * The publication is emitted to a **local** staging repository under the root project's `build/staging-deploy`; the
- * actual promotion to a remote (Maven Central / Portal) is a per-repo JReleaser concern that stays outside the suite.
+ * release workflow of each repository publishes it from there, which stays outside the suite.
  *
  * POM fields are derived per-project: the GitHub coordinates come from `github.com/framefork/<rootProject.name>` (every
  * framefork library repo's name is its GitHub slug), the artifact name from `group:name`, and the description from the
