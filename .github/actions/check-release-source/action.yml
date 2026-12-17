@@ -1,0 +1,23 @@
+name: Check where a release for maven.framefork.org comes from
+description: >-
+  Fails if framefork/maven.framefork.org would refuse the release because of its origin: if the workflow does not run from the default branch of the
+  library, or if the library calls the shared workflow neither by a version tag nor from the branch main. Run it before anything is built, because a
+  GitHub release cannot be changed afterwards.
+
+inputs:
+  default-branch:
+    description: The default branch of the library, github.event.repository.default_branch.
+    required: true
+  workflow-ref:
+    description: The shared workflow and the ref that it was called by, job.workflow_ref.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Check the origin
+      shell: bash
+      env:
+        DEFAULT_BRANCH: ${{ inputs.default-branch }}
+        WORKFLOW_REF: ${{ inputs.workflow-ref }}
+      run: bash "${GITHUB_ACTION_PATH}/check.sh"

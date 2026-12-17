@@ -1,16 +1,23 @@
 name: Check that a release may start
 description: >-
-  Fails if the commit has no green gradle-build.yml run for a push to this branch, if the workflow does not run from a branch, if a version is not
-  valid, if both versions are the same, or if gradle.properties does not have <version>-SNAPSHOT. Run it after actions/checkout, in the root of the
-  clone and before anything is published. The calling job has to grant actions: read.
+  Fails if the commit has no green gradle-build.yml run for a push to this branch, if the workflow does not run from a branch, if a version does not
+  consist of three numbers like 0.8.0, if both versions are the same, if gradle.properties has no version (any will do), or if the version does not
+  follow one that has a tag: after v0.7.3 that is 0.7.4, 0.8.0 or 1.0.0. Run it after actions/checkout, in the root of the clone and before anything is
+  published. The calling job has to grant actions: read and contents: read.
 
 inputs:
   version:
-    description: The version to release, without -SNAPSHOT.
+    description: The version to release, three numbers like 0.8.0.
     required: true
   next-version:
-    description: The next development version, without -SNAPSHOT.
+    description: The next development version, three numbers like 0.9.0, without -SNAPSHOT.
     required: true
+
+outputs:
+  released:
+    description: >-
+      'true' if this is a repeated run and an earlier attempt of it has made the tag v<version> already. Then nothing may be published again. Otherwise 'false'.
+    value: ${{ steps.tags.outputs.released }}
 
 runs:
   using: composite
@@ -40,23 +47,12 @@ runs:
       env:
         RELEASE_VERSION: ${{ inputs.version }}
         NEXT_VERSION: ${{ inputs.next-version }}
-      run: |
-        if [ "$GITHUB_REF_TYPE" != "branch" ]; then
-          echo "::error::the release has to run from a branch, because the version bump is pushed to it"
-          exit 1
-        fi
-        for version in "$RELEASE_VERSION" "$NEXT_VERSION"; do
-          if ! [[ "$version" =~ ^[0-9A-Za-z.+-]+$ ]] || [[ "$version" == *-SNAPSHOT ]]; then
-            printf '::error::%q is not a version: it has to consist of [0-9A-Za-z.+-] and not end with -SNAPSHOT\n' "$version"
-            exit 1
-          fi
-        done
-        if [ "$RELEASE_VERSION" = "$NEXT_VERSION" ]; then
-          echo "::error::the next version has to differ from the released one"
-          exit 1
-        fi
-        current=$(grep -E '^version=' gradle.properties || true)
-        if [ "$current" != "version=${RELEASE_VERSION}-SNAPSHOT" ]; then
-          printf '::error::gradle.properties has %q, expected version=%s-SNAPSHOT\n' "$current" "$RELEASE_VERSION"
-          exit 1
-        fi
+      run: bash "${GITHUB_ACTION_PATH}/check-versions.sh"
+
+    - name: Check that the version follows a released one
+      id: tags
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        RELEASE_VERSION: ${{ inputs.version }}
+      run: bash "${GITHUB_ACTION_PATH}/check-tags.sh"

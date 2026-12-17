@@ -7,27 +7,27 @@ name: Shared release to maven.framefork.org
 #
 # A repository that calls this workflow has to
 #   - call it with a version tag of this repository, as `@v<version>`. framefork/maven.framefork.org refuses a release that was made by this workflow from a
-#     commit hash or a branch, and by then the GitHub release cannot be changed any more. Only this repository itself calls it without a tag, on main
+#     commit hash or a branch other than main, so the job build refuses that too. Only this repository itself calls it without a tag, on main
 #   - be public, because GitHub attests files of private repositories only in its Enterprise Cloud plan
 #   - grant the calling job actions: read, attestations: write, contents: write and id-token: write
 #   - pass the three secrets below by name, not with `secrets: inherit`
 #   - have a gradle-build.yml workflow that runs on every push to the branch it releases from
-#   - have version=<version>-SNAPSHOT in gradle.properties
+#   - have one line version=<any version> in gradle.properties. The bump after the release sets it to <next-version>-SNAPSHOT
 #   - have a `publish` task that stages a complete Maven repository of this one version in build/staging-deploy, with at most 1,023 files in the zip,
 #     because GitHub attests 1,024 files at once
 #   - have an entry in libraries.toml of framefork/maven.framefork.org
-#   - release from a branch with the same workflow files as the default branch. Otherwise GITHUB_TOKEN may not create the release, and the job release
-#     fails before anything is public
+#   - release from its default branch. framefork/maven.framefork.org accepts no other, so the job build refuses them. Releases to Maven Central, with
+#     shared-jreleaser-release.yml, can come from any branch
 # .github/workflows/release.yml is an example. RELEASING.md says what to do when a job fails.
 on:
   workflow_call:
     inputs:
       version:
-        description: The version to release, without -SNAPSHOT.
+        description: The version to release, three numbers that follow a released version. After 0.7.3 that is 0.7.4, 0.8.0 or 1.0.0.
         type: string
         required: true
       next-version:
-        description: The next development version, without -SNAPSHOT (the workflow adds it).
+        description: The next development version, three numbers like 0.9.0, without -SNAPSHOT (the workflow adds it).
         type: string
         required: true
       java-version:
@@ -72,6 +72,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Check that maven.framefork.org accepts releases from here
+        uses: $/.github/actions/check-release-source
+        with:
+          default-branch: ${{ github.event.repository.default_branch }}
+          workflow-ref: ${{ job.workflow_ref }}
 
       - name: Check that the release may start
         uses: $/.github/actions/check-release

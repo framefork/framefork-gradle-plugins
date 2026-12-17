@@ -1,16 +1,16 @@
 name: Bump to the next snapshot version
 description: >-
   After a release, sets version=<next-version>-SNAPSHOT in gradle.properties and pushes the commit to the branch, retrying on top of the current
-  remote branch when the push is rejected. Does nothing if the branch already has the next snapshot version, and fails if it has any version other
-  than <released-version>-SNAPSHOT. Run it in the root of a clone made by actions/checkout, with git credentials that may push to the branch, e.g. a
+  remote branch when the push is rejected. Does nothing if the branch already has the next snapshot version. Fails if it has another version than the
+  released commit, because then somebody changed it during the release. The released commit is the one that the workflow runs for. Run it in the root of a clone made by actions/checkout, with git credentials that may push to the branch, e.g. a
   credential helper that the calling step configures through GIT_CONFIG_* environment variables.
 
 inputs:
   released-version:
-    description: The version that was just released, without -SNAPSHOT.
+    description: The version that was just released, three numbers like 0.8.0.
     required: true
   next-version:
-    description: The next development version, without -SNAPSHOT (the action adds it).
+    description: The next development version, three numbers like 0.9.0, without -SNAPSHOT (the action adds it).
     required: true
   branch:
     description: The branch to push the version bump to, e.g. main.
@@ -28,6 +28,7 @@ runs:
       env:
         RELEASED_VERSION: ${{ inputs.released-version }}
         NEXT_VERSION: ${{ inputs.next-version }}
+        RELEASED_COMMIT: ${{ github.sha }}
         BRANCH: ${{ inputs.branch }}
         ATTEMPTS: ${{ inputs.attempts }}
       run: bash "${GITHUB_ACTION_PATH}/bump-snapshot-version.sh"

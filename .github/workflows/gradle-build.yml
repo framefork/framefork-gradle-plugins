@@ -59,17 +59,20 @@ jobs:
           retention-days: 7
           overwrite: true
 
-  bump-snapshot-version-action:
-    name: bump-snapshot-version action
+  version-actions:
+    name: check-release and bump-snapshot-version actions
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
 
       - name: Shellcheck
         # shellcheck is preinstalled on the ubuntu-24.04 runner image
-        run: shellcheck .github/actions/bump-snapshot-version/*.sh
+        run: shellcheck .github/actions/check-release/*.sh .github/actions/bump-snapshot-version/*.sh
 
-      - name: Test
+      - name: Test check-release
+        run: .github/actions/check-release/test.sh
+
+      - name: Test bump-snapshot-version
         run: .github/actions/bump-snapshot-version/test.sh
 
   # The actions that check, sign, pack and compare a release, with the files that this repository really publishes. No secret: the tests make throwaway keys.
@@ -91,6 +94,9 @@ jobs:
 
       - name: Stage the plugins
         run: ./gradlew publish -Pversion=1.2.3
+
+      - name: Test check-release-source
+        run: .github/actions/check-release-source/test.sh
 
       - name: Test check-maven-central-rules
         run: .github/actions/check-maven-central-rules/test.sh
