@@ -71,3 +71,32 @@ jobs:
 
       - name: Test
         run: .github/actions/bump-snapshot-version/test.sh
+
+  # The actions that check, sign and pack a release, with the files that this repository really publishes. No secret: the tests make throwaway keys.
+  maven-repository-actions:
+    name: Maven repository actions
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Shellcheck
+        run: shellcheck -x .github/actions/*.sh .github/actions/*-maven-*/*.sh
+
+      - name: Set up Java and Gradle
+        uses: $/.github/actions/setup-gradle-build
+        with:
+          cache-name: build
+          save-cache: 'false'
+          java-version: '25'
+
+      - name: Stage the plugins
+        run: ./gradlew publish -Pversion=1.2.3
+
+      - name: Test check-maven-central-rules
+        run: .github/actions/check-maven-central-rules/test.sh
+
+      - name: Test sign-maven-repository
+        run: .github/actions/sign-maven-repository/test.sh
+
+      - name: Test pack-maven-repository
+        run: .github/actions/pack-maven-repository/test.sh

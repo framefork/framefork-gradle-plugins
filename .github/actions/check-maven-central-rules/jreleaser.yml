@@ -1,0 +1,32 @@
+# Only for the dry run of check.sh, which copies this file next to a copy of the staged files. It cannot publish, even without --dry-run: the address
+# does not exist (.invalid is reserved for that) and the credentials are invented. JReleaser prefers values from this file to environment variables.
+# The names below are required by JReleaser and appear only in its log; the real coordinates come from the staged POMs.
+project:
+  name: staged-repository
+  version: 1.0.0
+  languages:
+    java:
+      groupId: never.deploy
+
+deploy:
+  maven:
+    pomchecker:
+      version: 1.14.0
+      failOnError: true
+      # Includes <repositories>: strict, which is the default, would only turn that warning into an error.
+      failOnWarning: true
+    mavenCentral:
+      rules:
+        active: ALWAYS
+        url: https://never-deploy.invalid
+        username: invented
+        password: invented
+        namespace: never-deploy
+        applyMavenCentralRules: true
+        verifyPom: true
+        sourceJar: true
+        javadocJar: true
+        sign: false
+        checksums: false
+        stagingRepositories:
+          - staged

@@ -1,0 +1,34 @@
+name: Pack a staged Maven repository
+description: >-
+  Writes one zip with the files of one version in the Maven layout, as Maven Central accepts it: every jar, POM and module file with its .md5, its
+  .sha1 and its .asc. The same files always give the same zip. Leaves out .sha256, .sha512 and maven-metadata.xml. Fails on everything that
+  framefork/maven.framefork.org would refuse after the release, when it cannot be corrected any more. Examples are a version in another form than 1.2,
+  1.2.3 or 1.2.3.4 with an optional -alpha-N, -beta-N, -milestone-N or -rc-N, a wrong checksum, a POM with other coordinates than its path, and a jar that
+  differs from its module file.
+
+inputs:
+  directory:
+    description: The staged Maven repository.
+    required: true
+  version:
+    description: The version that every file has to belong to, in one of the forms above.
+    required: true
+  output:
+    description: The zip to write, outside of the directory.
+    required: true
+  signed:
+    description: Whether every file has to have an .asc. With 'false', none may have one.
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - name: Pack
+      shell: bash
+      env:
+        DIRECTORY: ${{ inputs.directory }}
+        VERSION: ${{ inputs.version }}
+        OUTPUT: ${{ inputs.output }}
+        SIGNED: ${{ inputs.signed }}
+      run: python3 -I "${GITHUB_ACTION_PATH}/pack.py" "$DIRECTORY" "$VERSION" "$OUTPUT" "$SIGNED"
