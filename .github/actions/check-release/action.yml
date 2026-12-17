@@ -1,0 +1,62 @@
+name: Check that a release may start
+description: >-
+  Fails if the commit has no green gradle-build.yml run for a push to this branch, if the workflow does not run from a branch, if a version is not
+  valid, if both versions are the same, or if gradle.properties does not have <version>-SNAPSHOT. Run it after actions/checkout, in the root of the
+  clone and before anything is published. The calling job has to grant actions: read.
+
+inputs:
+  version:
+    description: The version to release, without -SNAPSHOT.
+    required: true
+  next-version:
+    description: The next development version, without -SNAPSHOT.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # A released version never changes, so never release a SHA that gradle-build hasn't proven green. Checks are deliberately not re-run here.
+    # Only a build of a push to this branch counts: one of a pull request would let a release run from a branch that nobody merged.
+    - name: Require green gradle-build for this commit
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        run=$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/workflows/gradle-build.yml/runs" \
+          -f head_sha="$GITHUB_SHA" -f branch="$GITHUB_REF_NAME" -f event=push -f per_page=1 --jq '.workflow_runs[0] // empty')
+        if [ -z "$run" ]; then
+          echo "::error::no gradle-build run exists for a push of ${GITHUB_SHA} to ${GITHUB_REF_NAME} — push it and let CI finish first"
+          exit 1
+        fi
+        status=$(jq -r '.status' <<<"$run")
+        conclusion=$(jq -r '.conclusion' <<<"$run")
+        if [ "$status" != "completed" ] || [ "$conclusion" != "success" ]; then
+          echo "::error::gradle-build for ${GITHUB_SHA} is status=${status} conclusion=${conclusion} — refusing to release"
+          exit 1
+        fi
+
+    - name: Check the versions
+      shell: bash
+      env:
+        RELEASE_VERSION: ${{ inputs.version }}
+        NEXT_VERSION: ${{ inputs.next-version }}
+      run: |
+        if [ "$GITHUB_REF_TYPE" != "branch" ]; then
+          echo "::error::the release has to run from a branch, because the version bump is pushed to it"
+          exit 1
+        fi
+        for version in "$RELEASE_VERSION" "$NEXT_VERSION"; do
+          if ! [[ "$version" =~ ^[0-9A-Za-z.+-]+$ ]] || [[ "$version" == *-SNAPSHOT ]]; then
+            printf '::error::%q is not a version: it has to consist of [0-9A-Za-z.+-] and not end with -SNAPSHOT\n' "$version"
+            exit 1
+          fi
+        done
+        if [ "$RELEASE_VERSION" = "$NEXT_VERSION" ]; then
+          echo "::error::the next version has to differ from the released one"
+          exit 1
+        fi
+        current=$(grep -E '^version=' gradle.properties || true)
+        if [ "$current" != "version=${RELEASE_VERSION}-SNAPSHOT" ]; then
+          printf '::error::gradle.properties has %q, expected version=%s-SNAPSHOT\n' "$current" "$RELEASE_VERSION"
+          exit 1
+        fi

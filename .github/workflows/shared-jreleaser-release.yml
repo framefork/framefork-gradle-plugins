@@ -72,25 +72,6 @@ jobs:
             exit 1
           fi
 
-      # Central is immutable — never release a SHA that gradle-build hasn't proven green. Checks are deliberately not re-run here.
-      # Only a build of a push to this branch counts: one of a pull request would let a release run from a branch that nobody merged.
-      - name: Require green gradle-build for this commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          run=$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/workflows/gradle-build.yml/runs" \
-            -f head_sha="$GITHUB_SHA" -f branch="$GITHUB_REF_NAME" -f event=push -f per_page=1 --jq '.workflow_runs[0] // empty')
-          if [ -z "$run" ]; then
-            echo "::error::no gradle-build run exists for a push of ${GITHUB_SHA} to ${GITHUB_REF_NAME} — push it and let CI finish first"
-            exit 1
-          fi
-          status=$(jq -r '.status' <<<"$run")
-          conclusion=$(jq -r '.conclusion' <<<"$run")
-          if [ "$status" != "completed" ] || [ "$conclusion" != "success" ]; then
-            echo "::error::gradle-build for ${GITHUB_SHA} is status=${status} conclusion=${conclusion} — refusing to release"
-            exit 1
-          fi
-
       # No credential stays in .git/config, so the Gradle build and JReleaser cannot read one from there. The steps that talk to the remote get
       # a token through their own environment.
       - name: Checkout
@@ -99,31 +80,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # The version bump checks the same, but it runs after the release is on Central, where nothing can be taken back.
-      - name: Check the versions
-        env:
-          RELEASE_VERSION: ${{ inputs.version }}
-          NEXT_VERSION: ${{ inputs.next-version }}
-        run: |
-          if [ "$GITHUB_REF_TYPE" != "branch" ]; then
-            echo "::error::the release has to run from a branch, because the version bump is pushed to it"
-            exit 1
-          fi
-          for version in "$RELEASE_VERSION" "$NEXT_VERSION"; do
-            if ! [[ "$version" =~ ^[0-9A-Za-z.+-]+$ ]] || [[ "$version" == *-SNAPSHOT ]]; then
-              printf '::error::%q is not a version: it has to consist of [0-9A-Za-z.+-] and not end with -SNAPSHOT\n' "$version"
-              exit 1
-            fi
-          done
-          if [ "$RELEASE_VERSION" = "$NEXT_VERSION" ]; then
-            echo "::error::the next version has to differ from the released one"
-            exit 1
-          fi
-          current=$(grep -E '^version=' gradle.properties || true)
-          if [ "$current" != "version=${RELEASE_VERSION}-SNAPSHOT" ]; then
-            printf '::error::gradle.properties has %q, expected version=%s-SNAPSHOT\n' "$current" "$RELEASE_VERSION"
-            exit 1
-          fi
+      # The version bump checks the versions too, but it runs after the release is on Central, where nothing can be taken back.
+      - name: Check that the release may start
+        uses: $/.github/actions/check-release
+        with:
+          version: ${{ inputs.version }}
+          next-version: ${{ inputs.next-version }}
 
       - name: Check Maven Central availability
         run: |
