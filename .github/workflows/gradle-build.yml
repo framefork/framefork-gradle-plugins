@@ -78,7 +78,7 @@ jobs:
       - name: Test bump-snapshot-version
         run: .github/actions/bump-snapshot-version/test.sh
 
-  # The actions that check, sign, pack and compare a release, with the files that this repository really publishes and with a multi-module build in the
+  # The actions that check, sign, pack, compare and deploy a release, with the files that this repository really publishes and with a multi-module build in the
   # layout of the libraries. No secret: the tests make throwaway keys.
   maven-repository-actions:
     name: Maven repository actions
@@ -119,3 +119,6 @@ jobs:
 
       - name: Test compare-existing-release
         run: .github/actions/compare-existing-release/test.sh
+
+      - name: Test deploy-to-maven-central
+        run: .github/actions/deploy-to-maven-central/test.sh
