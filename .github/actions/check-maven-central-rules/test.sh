@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# Tests check.sh with the plugins of this repository: ./gradlew publish -Pversion=1.2.3 && .github/actions/check-maven-central-rules/test.sh
+# Tests check.sh with the plugins of this repository and with the multi-module fixture:
+# ./gradlew publish -Pversion=1.2.3 && ./gradlew -p .github/actions/test-fixtures/multi-module publish -Pversion=1.2.3 && .github/actions/check-maven-central-rules/test.sh
 
 set -euo pipefail
 
@@ -47,6 +48,19 @@ check 'JReleaser gets no variable of the job' equals "$(grep -c a-secret-of-the-
 check 'has checked every POM' output_contains "$(find "$staged" -name '*.pom' | wc -l) POMs checked"
 check 'was a dry run' output_contains 'dry-run set to true'
 check 'leaves the staged files as they were' diff -r "${case_dir}/before" "${case_dir}/staged"
+
+setup_fixture_case 'the multi-module fixture as it is'
+run_check
+check 'succeeds' succeeded
+check 'runs no workflow command and leaves none stopped' equals "$(workflow_commands)" ''
+check 'has checked the POMs of the 3 modules and of the marker' output_contains '4 POMs checked'
+
+setup_fixture_case 'the multi-module fixture with a module without sources'
+rm "${case_dir}/staged/org/framefork/acorn-gradle-plugin/${version}/acorn-gradle-plugin-${version}.module"*
+sed -i '/published-with-gradle-metadata/d' "${case_dir}/staged/org/framefork/acorn-gradle-plugin/${version}/acorn-gradle-plugin-${version}.pom"
+write_checksums "${case_dir}/staged/org/framefork/acorn-gradle-plugin/${version}/acorn-gradle-plugin-${version}.pom"
+rm "${case_dir}/staged/org/framefork/acorn-gradle-plugin/${version}/acorn-gradle-plugin-${version}-sources.jar"*
+refuses 'acorn-gradle-plugin-'"${version}"'-sources.jar is missing'
 
 # The job build runs this check, so such a version is refused before anything is signed.
 for other in 1.0.0-RC1 0.8.0.Final; do

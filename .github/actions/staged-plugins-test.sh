@@ -1,8 +1,11 @@
 # shellcheck shell=bash
 # Shared by the test.sh of the actions that work on a staged Maven repository; sourced, not run. Every case gets its own copy of what
-# `./gradlew publish -Pversion=<version>` has staged, so the tests use real files.
+# `./gradlew publish -Pversion=<version>` has staged, so the tests use real files. The cases of the multi-module fixture use what
+# `./gradlew -p .github/actions/test-fixtures/multi-module publish -Pversion=<version>` has staged, the layout of the libraries.
 
 staged="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../build/staging-deploy" && pwd -P)" || { echo "run ./gradlew publish -Pversion=<version> first" >&2; exit 1; }
+fixture_staged="$(cd "$(dirname "${BASH_SOURCE[0]}")/test-fixtures/multi-module/build/staging-deploy" && pwd -P)" ||
+    { echo "run ./gradlew -p .github/actions/test-fixtures/multi-module publish -Pversion=<version> first" >&2; exit 1; }
 main_pom="$(cd "$staged" && find . -name 'framefork-gradle-plugins-*.pom')"
 # shellcheck disable=SC2034 # used by the tests that source this file
 artifact="${main_pom%.pom}" version="$(basename "$(dirname "$main_pom")")"
@@ -25,12 +28,15 @@ check() {
     fi
 }
 
-setup_case() {
+setup_case() { # setup_case NAME [STAGED]
     echo "$1"
     case_dir="${work_root}/${1// /-}"
     mkdir -p "$case_dir"
-    cp -R "$staged" "${case_dir}/staged"
+    cp -R "${2-$staged}" "${case_dir}/staged"
 }
+
+# The multi-module fixture, staged with the same version as the plugins: two modules of library-published and a Gradle plugin with its marker.
+setup_fixture_case() { setup_case "$1" "$fixture_staged"; }
 
 write_checksums() {
     for algorithm in md5 sha1; do "${algorithm}sum" < "$1" | cut -d ' ' -f 1 | tr -d '\n' > "$1.${algorithm}"; done

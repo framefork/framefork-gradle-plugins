@@ -78,7 +78,8 @@ jobs:
       - name: Test bump-snapshot-version
         run: .github/actions/bump-snapshot-version/test.sh
 
-  # The actions that check, sign, pack and compare a release, with the files that this repository really publishes. No secret: the tests make throwaway keys.
+  # The actions that check, sign, pack and compare a release, with the files that this repository really publishes and with a multi-module build in the
+  # layout of the libraries. No secret: the tests make throwaway keys.
   maven-repository-actions:
     name: Maven repository actions
     runs-on: ubuntu-24.04
@@ -97,6 +98,9 @@ jobs:
 
       - name: Stage the plugins
         run: ./gradlew publish -Pversion=1.2.3
+
+      - name: Stage the multi-module fixture
+        run: ./gradlew -p .github/actions/test-fixtures/multi-module publish -Pversion=1.2.3
 
       - name: Test maven-repository-token
         run: .github/actions/maven-repository-token/test.sh

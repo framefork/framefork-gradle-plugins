@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# Tests pack.py with the plugins of this repository: ./gradlew publish -Pversion=1.2.3 && .github/actions/pack-maven-repository/test.sh
+# Tests pack.py with the plugins of this repository and with the multi-module fixture:
+# ./gradlew publish -Pversion=1.2.3 && ./gradlew -p .github/actions/test-fixtures/multi-module publish -Pversion=1.2.3 && .github/actions/pack-maven-repository/test.sh
 # pack.py does not verify signatures, so these are imitated.
 
 set -euo pipefail
@@ -47,6 +48,32 @@ find "${case_dir}/staged" -exec touch -d '2001-02-03' {} +
 rm "${case_dir}/maven-repository.zip"
 run_pack
 check 'packing again, with other dates, gives the same zip' equals "$(hash_of_zip)" "$first"
+
+setup_fixture_case 'the multi-module fixture as it is'
+sign_all
+run_pack
+check 'succeeds' succeeded
+# 16 files, each with .md5, .sha1 and .asc: of each of the 3 modules the jar, its sources and javadoc, the module file and the POM, and the POM of the marker.
+check 'the zip has 64 files' equals "$(names | wc -l)" 64
+check 'the POMs are those of the 3 modules and of the marker' equals "$(names | grep '\.pom$' | sed 's#.*/##')" \
+    "$(printf '%s\n' "acorn-core-${version}.pom" "acorn-extras-${version}.pom" "acorn-gradle-plugin-${version}.pom" "org.framefork.acorn.gradle.plugin-${version}.pom")"
+unzip -q "${case_dir}/maven-repository.zip" -d "${case_dir}/unpacked"
+check 'every file is unchanged' equals "$(cd "${case_dir}/unpacked" && find . -type f -exec cmp {} "${case_dir}/staged/{}" \; 2>&1)" ''
+
+setup_fixture_case 'the multi-module fixture without signatures'
+run_pack false
+check 'succeeds' succeeded
+check 'the zip has 48 files' equals "$(names | wc -l)" 48
+
+setup_fixture_case 'the multi-module fixture with a missing signature of the marker'
+sign_all
+rm "${case_dir}/staged/org/framefork/acorn/org.framefork.acorn.gradle.plugin/${version}/org.framefork.acorn.gradle.plugin-${version}.pom.asc"
+refuses 'org.framefork.acorn.gradle.plugin-'"${version}"'.pom.asc is missing or not a signature'
+
+setup_fixture_case 'the multi-module fixture with a module of another version'
+sign_all
+mv "${case_dir}/staged/org/framefork/acorn-extras/${version}" "${case_dir}/staged/org/framefork/acorn-extras/9.9.9"
+refuses 'in the Maven layout'
 
 setup_case 'a link at the path of the unfinished zip'
 echo 'do not touch' > "${case_dir}/outside"
