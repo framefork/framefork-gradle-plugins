@@ -207,6 +207,14 @@ gh release create v<version> --repo framefork/<library> --target "$sha" --title 
 
 The library needs an entry in `libraries.toml` of [framefork/maven.framefork.org](https://github.com/framefork/maven.framefork.org#add-a-library-or-an-artifact) first. Without it, the GitHub release is made, and only the last job fails. Add the entry then, and choose "Re-run failed jobs".
 
+**The repository needs immutable releases switched on before its first release.** Switch them on in the settings of the repository, under Releases, or with `gh api -X PUT repos/framefork/<library>/immutable-releases`. Without the setting, GitHub makes a release whose zip and tag can still be replaced. The [check of the release](#2-check-the-github-release) then fails, because `isImmutable` is `false`, and the Status workflow of the Maven repository turns red for it. With the setting on, the rules from [the start of this file](#releasing) apply:
+
+- A file that a release misses cannot be added later. Release a new version.
+- A deleted release uses up its version number for good. GitHub never accepts its tag again.
+- Switching the setting on does not lock the releases that exist already. GitHub locks an old release as soon as someone edits it, for example its text.
+
+Do not switch the setting on for a library that releases to Maven Central. Its `jreleaser.yml` has `overwrite: true`, so JReleaser deletes an existing GitHub release of the version and makes it again. With an immutable release, the delete uses up the version number, and the new release fails.
+
 Copy [`release.yml`](.github/workflows/release.yml) and replace `./` at the start of `uses:` with `framefork/framefork-gradle-plugins/`, and add `@v<version>` at the end, a version tag of this repository. **Do not use a commit hash or a branch there:** the Maven repository refuses such a release, so the job Build stops before it builds. Set `java-version` to the JDK of your repository, the `jdkVersion` in its `framefork { }` block.
 
 **Releases to `maven.framefork.org` can only come from the default branch of the library.** The Maven repository refuses every other branch, and the job Build therefore stops before it builds. To release from a maintenance branch, the check in [framefork/maven.framefork.org](https://github.com/framefork/maven.framefork.org) has to allow that branch first. Do not create such a release by hand: it could not be published. Releases to Maven Central can come from any branch.
