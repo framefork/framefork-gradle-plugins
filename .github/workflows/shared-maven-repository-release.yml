@@ -17,6 +17,8 @@ name: Shared release to maven.framefork.org
 #   - have a `publish` task that stages a complete Maven repository of this one version in build/staging-deploy, with at most 1,023 files in the zip,
 #     because GitHub attests 1,024 files at once
 #   - have an entry in libraries.toml of framefork/maven.framefork.org
+#   - have immutable releases switched on before its first release. Otherwise the zip and the tag of the release can still be replaced. RELEASING.md says
+#     what this means for a release
 #   - release from its default branch. framefork/maven.framefork.org accepts no other, so the job build refuses them. Releases to Maven Central, with
 #     shared-jreleaser-release.yml, can come from any branch
 # .github/workflows/release.yml is an example. RELEASING.md says what to do when a job fails.
