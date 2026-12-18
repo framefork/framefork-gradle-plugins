@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# Tests sign.sh with throwaway keys and the plugins of this repository:
-# ./gradlew publish -Pversion=1.2.3 && .github/actions/sign-maven-repository/test.sh
+# Tests sign.sh with throwaway keys, the plugins of this repository and the multi-module fixture:
+# ./gradlew publish -Pversion=1.2.3 && ./gradlew -p .github/actions/test-fixtures/multi-module publish -Pversion=1.2.3 && .github/actions/sign-maven-repository/test.sh
 
 set -euo pipefail
 
@@ -77,6 +77,14 @@ check 'every jar, POM and module file has a signature, nothing else has one' equ
 check 'the signatures use SHA-512' equals "$(find "${case_dir}/staged" -name '*.asc' -exec gpg --batch --list-packets {} \; 2> /dev/null | grep -c 'digest algo 10')" "$real"
 check 'the recording gpg was used' grep -qx -- '--detach-sign' "${case_dir}/record"
 check 'the passphrase was not executed' test ! -e "${case_dir}/pwned"
+
+setup_fixture_case 'the multi-module fixture as it is'
+run_sign "$key" "$passphrase" "$fingerprint"
+check 'succeeds' succeeded
+check 'says that it signed 16 files' output_contains 'signed 16 files'
+check 'every jar, POM and module file of every module and the marker has a signature, nothing else has one' equals \
+    "$(find "${case_dir}/staged" \( -name '*.jar' -o -name '*.pom' -o -name '*.module' \) -printf '%p.asc\n' | sort)" "$(find "${case_dir}/staged" -name '*.asc' | sort)"
+check 'the signatures use SHA-512' equals "$(find "${case_dir}/staged" -name '*.asc' -exec gpg --batch --list-packets {} \; 2> /dev/null | grep -c 'digest algo 10')" 16
 
 setup_case 'a wrong passphrase'
 refuses 'gpg cannot sign' "$key" 'not-the-right-one' "$fingerprint"

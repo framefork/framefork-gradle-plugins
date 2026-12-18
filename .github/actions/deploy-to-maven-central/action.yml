@@ -1,0 +1,23 @@
+name: Deploy a release zip to Maven Central
+description: >-
+  Uploads a zip of pack-maven-repository unchanged to the Central Portal with automatic publishing, and waits up to 60 minutes until Maven Central has
+  published it. Fails on a refused deployment and on the timeout. Uploads nothing when every POM of the zip is published already, and fails when only some
+  are. The step that uses this action sets MAVEN_CENTRAL_USERNAME and MAVEN_CENTRAL_TOKEN, the user token of the Portal, in its env.
+
+inputs:
+  zip:
+    description: The zip to upload, as it is attached to the GitHub release.
+    required: true
+  version:
+    description: The version that every POM of the zip has.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Deploy
+      shell: bash
+      env:
+        ZIP: ${{ inputs.zip }}
+        VERSION: ${{ inputs.version }}
+      run: python3 -I -B "${GITHUB_ACTION_PATH}/deploy.py" "$ZIP" "$VERSION" "${GITHUB_REPOSITORY#*/}-${VERSION}"

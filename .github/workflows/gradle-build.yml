@@ -67,7 +67,7 @@ jobs:
 
       - name: Shellcheck
         # shellcheck is preinstalled on the ubuntu-24.04 runner image
-        run: shellcheck .github/actions/{check-release,check-workflow-files,bump-snapshot-version}/*.sh
+        run: shellcheck .github/actions/{check-release,check-workflow-files,bump-snapshot-version,choose-release-mode}/*.sh
 
       - name: Test check-release
         run: .github/actions/check-release/test.sh
@@ -75,10 +75,14 @@ jobs:
       - name: Test check-workflow-files
         run: .github/actions/check-workflow-files/test.sh
 
+      - name: Test choose-release-mode
+        run: .github/actions/choose-release-mode/test.sh
+
       - name: Test bump-snapshot-version
         run: .github/actions/bump-snapshot-version/test.sh
 
-  # The actions that check, sign, pack and compare a release, with the files that this repository really publishes. No secret: the tests make throwaway keys.
+  # The actions that check, sign, pack, compare and deploy a release, with the files that this repository really publishes and with a multi-module build in the
+  # layout of the libraries. No secret: the tests make throwaway keys.
   maven-repository-actions:
     name: Maven repository actions
     runs-on: ubuntu-24.04
@@ -98,6 +102,9 @@ jobs:
       - name: Stage the plugins
         run: ./gradlew publish -Pversion=1.2.3
 
+      - name: Stage the multi-module fixture
+        run: ./gradlew -p .github/actions/test-fixtures/multi-module publish -Pversion=1.2.3
+
       - name: Test maven-repository-token
         run: .github/actions/maven-repository-token/test.sh
 
@@ -115,3 +122,6 @@ jobs:
 
       - name: Test compare-existing-release
         run: .github/actions/compare-existing-release/test.sh
+
+      - name: Test deploy-to-maven-central
+        run: .github/actions/deploy-to-maven-central/test.sh

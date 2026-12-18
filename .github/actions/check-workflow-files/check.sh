@@ -7,7 +7,7 @@ set -euo pipefail
 fail() { echo "::error::$*" >&2; exit 1; }
 
 [[ -n "${DEFAULT_BRANCH-}" ]] || fail 'the name of the default branch is empty'
-# Without --depth, which would cut the history of a full clone, and JReleaser needs that for the changelog.
+# Without --depth, which would cut the history of a full clone.
 git fetch --quiet --no-tags origin "refs/heads/${DEFAULT_BRANCH}"
 changed="$(git diff-tree -r --name-only --diff-filter=d --no-renames FETCH_HEAD "$GITHUB_SHA" -- .github/workflows)"
 [[ -z "$changed" ]] || fail "GitHub would refuse this release, because these files of ${GITHUB_REF_NAME} differ from the present ${DEFAULT_BRANCH}: $(tr '\n' ' ' <<< "$changed")." \
