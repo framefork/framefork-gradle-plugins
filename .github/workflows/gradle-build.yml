@@ -67,13 +67,16 @@ jobs:
 
       - name: Shellcheck
         # shellcheck is preinstalled on the ubuntu-24.04 runner image
-        run: shellcheck .github/actions/{check-release,check-workflow-files,bump-snapshot-version}/*.sh
+        run: shellcheck .github/actions/{check-release,check-workflow-files,bump-snapshot-version,choose-release-mode}/*.sh
 
       - name: Test check-release
         run: .github/actions/check-release/test.sh
 
       - name: Test check-workflow-files
         run: .github/actions/check-workflow-files/test.sh
+
+      - name: Test choose-release-mode
+        run: .github/actions/choose-release-mode/test.sh
 
       - name: Test bump-snapshot-version
         run: .github/actions/bump-snapshot-version/test.sh

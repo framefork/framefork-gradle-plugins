@@ -1,27 +1,32 @@
-name: Shared release to maven.framefork.org
+name: Shared release of a Maven repository
 
-# Builds, signs and attests one version, and attaches it as maven-repository.zip to a GitHub release. That does not publish it yet: the last job opens a
-# pull request in https://github.com/framefork/maven.framefork.org, and merging that one publishes the version. Libraries that publish to Maven Central call
-# shared-jreleaser-release.yml instead. The two are separate files, because GitHub refuses a called workflow at startup if any of its jobs asks for a
-# permission that the caller does not grant, even if that job would be skipped.
+# Builds, signs and attests one version, attaches it as maven-repository.zip to an immutable GitHub release, and then deploys that zip, by the input deploy-to:
+#   - maven-central: uploads the zip unchanged to the Central Portal and waits until Maven Central has published it. The framefork libraries use this.
+#   - maven-framefork-org: opens a pull request in https://github.com/framefork/maven.framefork.org, and merging that one publishes the version. This
+#     repository uses this.
+# A new run for a version whose release exists on the same commit skips the build, the signing, the release and the bump, and only deploys its zip again,
+# after it has checked the zip against its attestation. Such a run is started from the tag v<version>, because the bump has moved the branch. RELEASING.md
+# says what to do when a job fails. shared-jreleaser-release.yml is deprecated.
 #
-# A repository that calls this workflow has to
+# GitHub refuses a called workflow at startup if any of its jobs asks for a permission that the caller does not grant, even if that job would be skipped.
+# So both targets need the same permissions. A repository that calls this workflow has to
 #   - call it with a version tag of this repository, as `@v<version>`. framefork/maven.framefork.org refuses a release that was made by this workflow from a
-#     commit hash or a branch other than main, so the job build refuses that too. Only this repository itself calls it without a tag, on main
+#     commit hash or a branch other than main, so the job build refuses that too for that target. Only this repository itself calls it without a tag, on main
 #   - be public, because GitHub attests files of private repositories only in its Enterprise Cloud plan
 #   - grant the calling job actions: read, attestations: write, contents: write and id-token: write
-#   - pass the three secrets below by name, not with `secrets: inherit`
-#   - have access to the organization variable RELEASE_APP_CLIENT_ID. Variables need not be passed
+#   - pass the secrets below that its target needs by name, not with `secrets: inherit`: the two JRELEASER_GPG_* always, the two JRELEASER_MAVENCENTRAL_*
+#     for maven-central, RELEASE_APP_PRIVATE_KEY for maven-framefork-org
+#   - for maven-framefork-org, have access to the organization variable RELEASE_APP_CLIENT_ID. Variables need not be passed
 #   - have a gradle-build.yml workflow that runs on every push to the branch it releases from
 #   - have one line version=<any version> in gradle.properties. The bump after the release sets it to <next-version>-SNAPSHOT
 #   - have a `publish` task that stages a complete Maven repository of this one version in build/staging-deploy, with at most 1,023 files in the zip,
 #     because GitHub attests 1,024 files at once
-#   - have an entry in libraries.toml of framefork/maven.framefork.org
-#   - have immutable releases switched on before its first release. Otherwise the zip and the tag of the release can still be replaced. RELEASING.md says
-#     what this means for a release
-#   - release from its default branch. framefork/maven.framefork.org accepts no other, so the job build refuses them. Releases to Maven Central, with
-#     shared-jreleaser-release.yml, can come from any branch
-# .github/workflows/release.yml is an example. RELEASING.md says what to do when a job fails.
+#   - for maven-framefork-org, have an entry in libraries.toml of framefork/maven.framefork.org
+#   - have immutable releases switched on before its first release. Otherwise the zip and the tag of the release can still be replaced, and a new run
+#     refuses to deploy the release. RELEASING.md says what this means for a release
+#   - for maven-framefork-org, release from its default branch, because framefork/maven.framefork.org accepts no other; the job build refuses the others.
+#     Releases to Maven Central can come from any branch whose .github/workflows has no file that differs from the default branch
+# .github/workflows/release.yml is an example.
 on:
   workflow_call:
     inputs:
@@ -41,11 +46,22 @@ on:
         description: The fingerprint of the key that signs the files, 40 upper-case hex digits. Public; the release stops if the secret key is another one.
         type: string
         required: true
-    # required only checks that a secret is passed, not that it has a value. The jobs app and sign stop on an empty one, before anything is public.
+      deploy-to:
+        description: Where the release goes after the GitHub release, maven-central or maven-framefork-org.
+        type: string
+        required: true
+    # required only checks that a secret is passed, not that it has a value. The jobs app, maven-central-access and sign stop on an empty one, before
+    # anything is public. The secrets of the other target are not required.
     secrets:
       RELEASE_APP_PRIVATE_KEY:
-        description: The private key of the GitHub App that opens the pull request in framefork/maven.framefork.org. The App is installed only there.
-        required: true
+        description: For maven-framefork-org, the private key of the GitHub App that opens the pull request in framefork/maven.framefork.org. The App is installed only there.
+        required: false
+      JRELEASER_MAVENCENTRAL_USERNAME:
+        description: For maven-central, the user name of the user token of the Central Portal.
+        required: false
+      JRELEASER_MAVENCENTRAL_TOKEN:
+        description: For maven-central, the user token of the Central Portal.
+        required: false
       JRELEASER_GPG_SECRET_KEY:
         description: The secret signing key, ASCII armored.
         required: true
@@ -60,10 +76,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Reads the versions from the inputs and gradle.properties, and the tag and the release from GitHub; runs no code of the library and has no secret.
+  # Every other job waits for it, so an unknown deploy-to or a bad version stops the run before anything else starts.
+  prepare:
+    name: Prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      mode: ${{ steps.mode.outputs.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Choose what this run does
+        id: mode
+        uses: $/.github/actions/choose-release-mode
+        with:
+          version: ${{ inputs.version }}
+          next-version: ${{ inputs.next-version }}
+          deploy-to: ${{ inputs.deploy-to }}
+
   # The only job that runs code of the library. It must not mention a secret, not even to check that it is set, because GitHub gives a job every secret
   # that it mentions.
   build:
     name: Build
+    needs: prepare
+    if: needs.prepare.outputs.mode == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -77,6 +118,7 @@ jobs:
           persist-credentials: false
 
       - name: Check that maven.framefork.org accepts releases from here
+        if: inputs.deploy-to == 'maven-framefork-org'
         uses: $/.github/actions/check-release-source
         with:
           default-branch: ${{ github.event.repository.default_branch }}
@@ -87,6 +129,13 @@ jobs:
         with:
           version: ${{ inputs.version }}
           next-version: ${{ inputs.next-version }}
+
+      # A branch for an older line is a common source of releases to Maven Central. The job release checks this once more before it creates the release.
+      - name: Check that GitHub will accept the release
+        if: inputs.deploy-to == 'maven-central'
+        uses: $/.github/actions/check-workflow-files
+        with:
+          default-branch: ${{ github.event.repository.default_branch }}
 
       - name: Set up Java and Gradle
         uses: $/.github/actions/setup-gradle-build
@@ -119,6 +168,8 @@ jobs:
   # This job and publish are the only ones with the key of the App. Neither runs code of the library.
   app:
     name: Check the access to the Maven repository
+    needs: prepare
+    if: inputs.deploy-to == 'maven-framefork-org' && needs.prepare.outputs.mode == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -129,10 +180,35 @@ jobs:
           client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
+  # Checks that the two secrets of the Central Portal have values, so that a missing one stops the release before anything is public, and not after it.
+  # This job and deploy-maven-central are the only ones with these secrets. Neither runs code of the library.
+  maven-central-access:
+    name: Check the access to Maven Central
+    needs: prepare
+    if: inputs.deploy-to == 'maven-central' && needs.prepare.outputs.mode == 'full'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check that the secrets have values
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.JRELEASER_MAVENCENTRAL_USERNAME }}
+          MAVEN_CENTRAL_TOKEN: ${{ secrets.JRELEASER_MAVENCENTRAL_TOKEN }}
+        run: |
+          if [ -z "$MAVEN_CENTRAL_USERNAME" ] || [ -z "$MAVEN_CENTRAL_TOKEN" ]; then
+            echo "::error::The secret JRELEASER_MAVENCENTRAL_USERNAME or JRELEASER_MAVENCENTRAL_TOKEN is empty. deploy-to is maven-central, so the caller has to" \
+              "pass both by name, and they have to be available to this repository"
+            exit 1
+          fi
+
   # The only job with the signing key. It has a job of its own, so that "Re-run failed jobs" takes the same signatures again and the zip stays the same.
+  # Every job from here on names the results it needs in its condition: without one, GitHub would skip it because one of the two access checks was skipped.
   sign:
     name: Sign
-    needs: [build, app]
+    needs: [build, app, maven-central-access]
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      ((inputs.deploy-to == 'maven-framefork-org' && needs.app.result == 'success') || (inputs.deploy-to == 'maven-central' && needs.maven-central-access.result == 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions: {}
@@ -163,6 +239,7 @@ jobs:
   release:
     name: Attest and release
     needs: sign
+    if: ${{ !cancelled() && needs.sign.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -204,6 +281,26 @@ jobs:
         if: steps.existing.outputs.released == 'false'
         run: unzip -q maven-repository.zip -d packed
 
+      # Only the objects of the released commit, without a working tree, so that check-workflow-files can compare it, and nothing of the library can run.
+      - name: Fetch the released commit
+        if: steps.existing.outputs.released == 'false' && inputs.deploy-to == 'maven-central'
+        env:
+          GIT_READ_TOKEN: ${{ github.token }}
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: credential.${{ github.server_url }}.helper
+          GIT_CONFIG_VALUE_0: '!f() { if [ "$1" = get ]; then echo username=x-access-token; echo "password=${GIT_READ_TOKEN}"; fi; }; f'
+        run: |
+          git init --quiet
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+
+      # Again, because the default branch can have moved during the build. Before the attestation, so that a refused release leaves none.
+      - name: Check once more that GitHub will accept the release
+        if: steps.existing.outputs.released == 'false' && inputs.deploy-to == 'maven-central'
+        uses: $/.github/actions/check-workflow-files
+        with:
+          default-branch: ${{ github.event.repository.default_branch }}
+
       # framefork/maven.framefork.org checks the zip. The files in it are attested too, so that anybody can verify a jar that comes from there.
       - name: Attest the zip and every file in it
         if: steps.existing.outputs.released == 'false'
@@ -214,23 +311,40 @@ jobs:
             packed/**
 
       # Tags the released commit, not the head of the branch. gh makes a draft, uploads the zip and then publishes, so there is never a release without it.
+      # The notes are a placeholder for the ones written by hand; title and notes stay editable on an immutable release.
       - name: Create the GitHub release
         if: steps.existing.outputs.released == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: v${{ inputs.version }}
-        run: gh release create "$TAG" maven-repository.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --generate-notes
+        run: |
+          notes="Release notes follow.
+
+          The files of this release are attested by GitHub. To check the zip:
+
+          \`\`\`bash
+          gh release download ${TAG} --repo ${GITHUB_REPOSITORY} --pattern maven-repository.zip
+          gh attestation verify maven-repository.zip --repo ${GITHUB_REPOSITORY} \\
+            --signer-workflow framefork/framefork-gradle-plugins/.github/workflows/shared-maven-repository-release.yml
+          \`\`\`"
+          gh release create "$TAG" maven-repository.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --notes "$notes"
 
       - name: Say what comes next
         env:
+          DEPLOY_TO: ${{ inputs.deploy-to }}
           TAG: v${{ inputs.version }}
         run: |
-          echo "Released [${TAG}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${TAG}). It is not in the Maven repository yet:" \
-            "that needs the merge of its pull request in [framefork/maven.framefork.org](https://github.com/framefork/maven.framefork.org)." >> "$GITHUB_STEP_SUMMARY"
+          if [ "$DEPLOY_TO" = maven-central ]; then
+            next="The job Deploy to Maven Central uploads its zip to Maven Central."
+          else
+            next="It is not in the Maven repository yet: that needs the merge of its pull request in [framefork/maven.framefork.org](https://github.com/framefork/maven.framefork.org)."
+          fi
+          echo "Released [${TAG}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${TAG}). ${next}" >> "$GITHUB_STEP_SUMMARY"
 
   bump:
     name: Bump to the next snapshot version
     needs: release
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -266,11 +380,93 @@ jobs:
             "GITHUB_TOKEN, set version=${NEXT_VERSION}-SNAPSHOT in gradle.properties by hand, if the file does not have it yet. Otherwise choose 'Re-run failed jobs'"
           exit 1
 
+  # Takes the zip from the GitHub release, never from this run, so that a new run for a released version deploys the same bytes. Checks out nothing and
+  # runs only the actions of this repository, because it has the token of the Central Portal. It does not wait for the bump.
+  deploy-maven-central:
+    name: Deploy to Maven Central
+    needs: [prepare, release]
+    if: >-
+      !cancelled() && inputs.deploy-to == 'maven-central' &&
+      (needs.release.result == 'success' || (needs.prepare.outputs.mode == 'deploy-only' && needs.release.result == 'skipped'))
+    runs-on: ubuntu-24.04
+    # The deploy waits up to 60 minutes for Maven Central.
+    timeout-minutes: 80
+    permissions:
+      attestations: read
+      contents: read
+    steps:
+      - name: Check that Maven Central is available
+        run: |
+          components="$(curl -fsSL --retry 3 https://status.maven.org/api/v2/components.json)"
+          for name in 'Portal - central.sonatype.com' 'Cloudflare CDN/Cache'; do
+            status="$(jq -r --arg name "$name" '.components[] | select(.name == $name) | .status' <<< "$components")"
+            if [ "$status" != operational ]; then
+              echo "::error::The Maven Central component '${name}' is '${status}' on https://status.maven.org. Nothing was uploaded. Choose 'Re-run failed jobs' when it works again"
+              exit 1
+            fi
+            echo "${name}: ${status}"
+          done
+
+      - name: Download the zip of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ inputs.version }}
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern maven-repository.zip --dir release
+
+      # GitHub has computed the digest at the upload; an immutable release cannot change it. No mutable release reaches Maven Central, in any mode.
+      - name: Compare the zip with the digest of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ inputs.version }}
+        run: |
+          release="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}")"
+          if [ "$(jq -r '.immutable' <<< "$release")" != true ]; then
+            echo "::error::The release ${TAG} is not immutable, so its zip could still be replaced. Nothing was uploaded. Switch on immutable releases in the" \
+              "settings of ${GITHUB_REPOSITORY}, under Releases, and release a new version: the setting does not lock an existing release"
+            exit 1
+          fi
+          expected="$(jq -r '[.assets[] | select(.name == "maven-repository.zip") | .digest] | if length == 1 then .[0] else "" end' <<< "$release")"
+          actual="sha256:$(sha256sum < release/maven-repository.zip | cut -d ' ' -f 1)"
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::The downloaded zip has ${actual}, but the release names '${expected}'. Nothing was uploaded"
+            exit 1
+          fi
+          echo "The zip has the digest of the release, ${actual}"
+
+      # Made by this workflow, for this repository, from the commit of this run: so it is the zip that this workflow has built, signed and checked.
+      - name: Check the attestation of the zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh attestation verify release/maven-repository.zip --repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA" --deny-self-hosted-runners \
+            --signer-workflow framefork/framefork-gradle-plugins/.github/workflows/shared-maven-repository-release.yml
+
+      - name: Deploy
+        uses: $/.github/actions/deploy-to-maven-central
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.JRELEASER_MAVENCENTRAL_USERNAME }}
+          MAVEN_CENTRAL_TOKEN: ${{ secrets.JRELEASER_MAVENCENTRAL_TOKEN }}
+        with:
+          zip: release/maven-repository.zip
+          version: ${{ inputs.version }}
+
+      - name: Say what is missing
+        if: failure()
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          echo "::error::The release v${RELEASE_VERSION} is on GitHub, but not deployed to Maven Central. Correct the cause above and choose 'Re-run failed jobs'," \
+            "or start it from the tag: gh workflow run <workflow> --ref v${RELEASE_VERSION} -f version=${RELEASE_VERSION} -f nextVersion=<any>. Both deploy the" \
+            "zip of the release again. RELEASING.md has more"
+          exit 1
+
   # Runs the tools of framefork/maven.framefork.org from its main branch, and no code of the library. It runs also if the bump failed.
   publish:
     name: Open the pull request in the Maven repository
-    needs: [release, bump]
-    if: ${{ !cancelled() && needs.release.result == 'success' }}
+    needs: [prepare, release, bump]
+    if: >-
+      !cancelled() && inputs.deploy-to == 'maven-framefork-org' &&
+      (needs.release.result == 'success' || (needs.prepare.outputs.mode == 'deploy-only' && needs.release.result == 'skipped'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

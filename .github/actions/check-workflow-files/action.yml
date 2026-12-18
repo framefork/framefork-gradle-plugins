@@ -1,8 +1,8 @@
 name: Check the workflow files before a release
 description: >-
   Fails if the commit of this run adds or changes a file in .github/workflows compared with the default branch. GitHub refuses a release of such a commit to
-  GITHUB_TOKEN. JReleaser would find that out only after Maven Central has published the version. Run it in a clone made by actions/checkout, with the commit of
-  the run. The job has to grant contents: read.
+  GITHUB_TOKEN, which the release would find out only after everything is built and signed. Run it in a clone that has the commit of the run, such as one
+  made by actions/checkout. The job has to grant contents: read.
 
 inputs:
   default-branch:

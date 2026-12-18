@@ -1,5 +1,8 @@
 name: Shared release using JReleaser
 
+# Deprecated: shared-maven-repository-release.yml with deploy-to: maven-central replaces it, and RELEASING.md shows how to switch. It stays here for the
+# libraries that still call it at an older tag, and receives no changes.
+#
 # Called from the jreleaser-release.yml of the libraries that publish to Maven Central; RELEASING.md shows a caller. The calling job has to pass
 # `secrets: inherit` and grant actions: read and contents: write. The calling repository needs:
 #   - a gradle-build.yml workflow that runs on every push to the branch it releases from
