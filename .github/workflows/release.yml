@@ -27,6 +27,6 @@ jobs:
       signing-key: E8457D2A038F2D3DAA2994120FDC1B69A9BFA044
       deploy-to: maven-framefork-org
     secrets:
-      JRELEASER_GPG_SECRET_KEY: ${{ secrets.JRELEASER_GPG_SECRET_KEY }}
-      JRELEASER_GPG_PASSPHRASE: ${{ secrets.JRELEASER_GPG_PASSPHRASE }}
+      GPG_SECRET_KEY: ${{ secrets.JRELEASER_GPG_SECRET_KEY }}
+      GPG_PASSPHRASE: ${{ secrets.JRELEASER_GPG_PASSPHRASE }}
       RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}

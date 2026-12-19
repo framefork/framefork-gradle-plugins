@@ -14,8 +14,10 @@ name: Shared release of a Maven repository
 #     commit hash or a branch other than main, so the job build refuses that too for that target. Only this repository itself calls it without a tag, on main
 #   - be public, because GitHub attests files of private repositories only in its Enterprise Cloud plan
 #   - grant the calling job actions: read, attestations: write, contents: write and id-token: write
-#   - pass the secrets below that its target needs by name, not with `secrets: inherit`: the two JRELEASER_GPG_* always, the two JRELEASER_MAVENCENTRAL_*
-#     for maven-central, RELEASE_APP_PRIVATE_KEY for maven-framefork-org
+#   - pass the secrets below that its target needs by name, not with `secrets: inherit`: the two GPG_* always, the two MAVENCENTRAL_*
+#     for maven-central, RELEASE_APP_PRIVATE_KEY for maven-framefork-org. The names say what a secret is, not which tool reads it: a caller maps its own
+#     secrets to them, such as `GPG_SECRET_KEY: ${{ secrets.JRELEASER_GPG_SECRET_KEY }}`, and each job here gives a secret to its step under the name that
+#     step reads, SIGNING_* for the signing and MAVEN_CENTRAL_* for the deploy
 #   - for maven-framefork-org, have access to the organization variable RELEASE_APP_CLIENT_ID. Variables need not be passed
 #   - have a gradle-build.yml workflow that runs on every push to the branch it releases from
 #   - have one line version=<any version> in gradle.properties. The bump after the release sets it to <next-version>-SNAPSHOT
@@ -56,16 +58,16 @@ on:
       RELEASE_APP_PRIVATE_KEY:
         description: For maven-framefork-org, the private key of the GitHub App that opens the pull request in framefork/maven.framefork.org. The App is installed only there.
         required: false
-      JRELEASER_MAVENCENTRAL_USERNAME:
+      MAVENCENTRAL_USERNAME:
         description: For maven-central, the user name of the user token of the Central Portal.
         required: false
-      JRELEASER_MAVENCENTRAL_TOKEN:
+      MAVENCENTRAL_TOKEN:
         description: For maven-central, the user token of the Central Portal.
         required: false
-      JRELEASER_GPG_SECRET_KEY:
+      GPG_SECRET_KEY:
         description: The secret signing key, ASCII armored.
         required: true
-      JRELEASER_GPG_PASSPHRASE:
+      GPG_PASSPHRASE:
         description: The passphrase of the signing key.
         required: true
 
@@ -192,11 +194,11 @@ jobs:
     steps:
       - name: Check that the secrets have values
         env:
-          MAVEN_CENTRAL_USERNAME: ${{ secrets.JRELEASER_MAVENCENTRAL_USERNAME }}
-          MAVEN_CENTRAL_TOKEN: ${{ secrets.JRELEASER_MAVENCENTRAL_TOKEN }}
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVENCENTRAL_USERNAME }}
+          MAVEN_CENTRAL_TOKEN: ${{ secrets.MAVENCENTRAL_TOKEN }}
         run: |
           if [ -z "$MAVEN_CENTRAL_USERNAME" ] || [ -z "$MAVEN_CENTRAL_TOKEN" ]; then
-            echo "::error::The secret JRELEASER_MAVENCENTRAL_USERNAME or JRELEASER_MAVENCENTRAL_TOKEN is empty. deploy-to is maven-central, so the caller has to" \
+            echo "::error::The secret MAVENCENTRAL_USERNAME or MAVENCENTRAL_TOKEN is empty. deploy-to is maven-central, so the caller has to" \
               "pass both by name, and they have to be available to this repository"
             exit 1
           fi
@@ -221,8 +223,8 @@ jobs:
       - name: Sign
         uses: $/.github/actions/sign-maven-repository
         env:
-          SIGNING_SECRET_KEY: ${{ secrets.JRELEASER_GPG_SECRET_KEY }}
-          SIGNING_PASSPHRASE: ${{ secrets.JRELEASER_GPG_PASSPHRASE }}
+          SIGNING_SECRET_KEY: ${{ secrets.GPG_SECRET_KEY }}
+          SIGNING_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
           SIGNING_KEY_FINGERPRINT: ${{ inputs.signing-key }}
         with:
           directory: staged
@@ -444,8 +446,8 @@ jobs:
       - name: Deploy
         uses: $/.github/actions/deploy-to-maven-central
         env:
-          MAVEN_CENTRAL_USERNAME: ${{ secrets.JRELEASER_MAVENCENTRAL_USERNAME }}
-          MAVEN_CENTRAL_TOKEN: ${{ secrets.JRELEASER_MAVENCENTRAL_TOKEN }}
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVENCENTRAL_USERNAME }}
+          MAVEN_CENTRAL_TOKEN: ${{ secrets.MAVENCENTRAL_TOKEN }}
         with:
           zip: release/maven-repository.zip
           version: ${{ inputs.version }}
