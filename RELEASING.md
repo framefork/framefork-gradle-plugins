@@ -111,11 +111,11 @@ The action [`bump-snapshot-version`](.github/actions/bump-snapshot-version/actio
 
 ### Secrets
 
-The workflow uses these secrets and one variable of the framefork organization:
+The workflow takes these secrets, and reads one variable of the framefork organization. Their names say what a secret is, not which tool reads it. The caller maps its own secrets to them, and the workflow gives each one to the step that needs it under the name that step reads:
 
-- `JRELEASER_GPG_SECRET_KEY` and `JRELEASER_GPG_PASSPHRASE` in the job Sign, for both targets. The names come from the time when the libraries released with JReleaser.
+- `GPG_SECRET_KEY` and `GPG_PASSPHRASE` in the job Sign, for both targets. The callers pass the organization secrets `JRELEASER_GPG_SECRET_KEY` and `JRELEASER_GPG_PASSPHRASE`, whose names come from the time when the libraries released with JReleaser.
 - `RELEASE_APP_PRIVATE_KEY` and the variable `RELEASE_APP_CLIENT_ID`, for `maven-framefork-org` only. They belong to the GitHub App `release-maven-framefork-org`. It is installed only on `framefork/maven.framefork.org`, and cannot merge there. If its key leaks, make a new one and store it; no release is affected.
-- `JRELEASER_MAVENCENTRAL_USERNAME` and `JRELEASER_MAVENCENTRAL_TOKEN`, the user token of the Central Portal, for `maven-central` only. Only the job "Deploy to Maven Central" and the check of their values get them.
+- `MAVENCENTRAL_USERNAME` and `MAVENCENTRAL_TOKEN`, the user token of the Central Portal, for `maven-central` only. Only the job "Deploy to Maven Central" and the check of their values get them. The libraries pass the organization secrets `JRELEASER_MAVENCENTRAL_USERNAME` and `JRELEASER_MAVENCENTRAL_TOKEN`.
 
 Everything else uses the token that GitHub makes for each job. No job with code of the project gets a secret.
 
@@ -188,10 +188,10 @@ jobs:
       signing-key: E8457D2A038F2D3DAA2994120FDC1B69A9BFA044
       deploy-to: maven-central
     secrets:
-      JRELEASER_GPG_SECRET_KEY: ${{ secrets.JRELEASER_GPG_SECRET_KEY }}
-      JRELEASER_GPG_PASSPHRASE: ${{ secrets.JRELEASER_GPG_PASSPHRASE }}
-      JRELEASER_MAVENCENTRAL_USERNAME: ${{ secrets.JRELEASER_MAVENCENTRAL_USERNAME }}
-      JRELEASER_MAVENCENTRAL_TOKEN: ${{ secrets.JRELEASER_MAVENCENTRAL_TOKEN }}
+      GPG_SECRET_KEY: ${{ secrets.JRELEASER_GPG_SECRET_KEY }}
+      GPG_PASSPHRASE: ${{ secrets.JRELEASER_GPG_PASSPHRASE }}
+      MAVENCENTRAL_USERNAME: ${{ secrets.JRELEASER_MAVENCENTRAL_USERNAME }}
+      MAVENCENTRAL_TOKEN: ${{ secrets.JRELEASER_MAVENCENTRAL_TOKEN }}
 ```
 
 - Set `java-version` to the JDK of the library, the `jdkVersion` in its `framefork { }` block.
@@ -211,7 +211,7 @@ jobs:
 
 [`shared-jreleaser-release.yml`](.github/workflows/shared-jreleaser-release.yml) is deprecated. It stays for the libraries that still call it at an older tag, such as testing-snapshots. To switch a library:
 
-- Rename `.github/workflows/jreleaser-release.yml` to `release.yml`, and replace its job with the one above.
+- Rename `.github/workflows/jreleaser-release.yml` to `release.yml`, and replace its job with the one above. It passes the same organization secrets as before, under the names of this workflow.
 - Delete `jreleaser.yml`, and the `jreleaser=` line of `.sdkmanrc`.
 - Switch on immutable releases, as above.
 
@@ -236,7 +236,7 @@ If only the job "Deploy to Maven Central" failed, the GitHub release is complete
 
 ### Releasing to maven.framefork.org
 
-A library can also use `deploy-to: maven-framefork-org`, as this repository does. Then the caller passes `RELEASE_APP_PRIVATE_KEY` in place of the two `JRELEASER_MAVENCENTRAL_*` secrets, and:
+A library can also use `deploy-to: maven-framefork-org`, as this repository does. Then the caller passes `RELEASE_APP_PRIVATE_KEY` in place of the two `MAVENCENTRAL_*` secrets, and:
 
 - The library needs an entry in `libraries.toml` of [framefork/maven.framefork.org](https://github.com/framefork/maven.framefork.org#add-a-library-or-an-artifact) first. Without it, the GitHub release is made, and only the last job fails. Add the entry then, and choose "Re-run failed jobs".
 - **`uses:` has to end in a version tag of this repository,** `@v<version>`, not a commit hash or a branch: the Maven repository refuses such a release, so the job Build stops before it builds.
