@@ -20,4 +20,4 @@ runs:
       env:
         ZIP: ${{ inputs.zip }}
         VERSION: ${{ inputs.version }}
-      run: python3 -I -B "${GITHUB_ACTION_PATH}/deploy.py" "$ZIP" "$VERSION" "${GITHUB_REPOSITORY#*/}-${VERSION}"
+      run: python3 -u -I -B "${GITHUB_ACTION_PATH}/deploy.py" "$ZIP" "$VERSION" "${GITHUB_REPOSITORY#*/}-${VERSION}"

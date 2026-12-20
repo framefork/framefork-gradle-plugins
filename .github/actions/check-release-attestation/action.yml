@@ -1,0 +1,33 @@
+name: Check the attestation of a release for Maven Central
+description: >-
+  With zip, verifies the attestation of a release zip before the deploy to Maven Central: made for this repository from the commit of the run, on a
+  GitHub-hosted runner, by shared-maven-repository-release.yml of framefork-gradle-plugins called by a release tag. The job has to grant attestations: read.
+  With workflow-ref instead, fails before the build if the run is not called by such a tag, because the deploy would then refuse its zip.
+
+inputs:
+  zip:
+    description: The zip to verify. Give either this or workflow-ref.
+    required: false
+    default: ''
+  workflow-ref:
+    description: The shared workflow and the ref that it was called by, job.workflow_ref. Give either this or zip.
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Check the caller
+      if: inputs.zip == ''
+      shell: bash
+      env:
+        WORKFLOW_REF: ${{ inputs.workflow-ref }}
+      run: bash "${GITHUB_ACTION_PATH}/check.sh" caller "$WORKFLOW_REF"
+
+    - name: Verify the attestation
+      if: inputs.zip != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ZIP: ${{ inputs.zip }}
+      run: bash "${GITHUB_ACTION_PATH}/check.sh" zip "$ZIP"

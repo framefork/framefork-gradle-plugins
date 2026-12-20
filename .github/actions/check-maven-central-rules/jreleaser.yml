@@ -11,7 +11,7 @@ project:
 deploy:
   maven:
     pomchecker:
-      version: 1.14.0
+      version: 1.15.0
       failOnError: true
       # Includes <repositories>: strict, which is the default, would only turn that warning into an error.
       failOnWarning: true

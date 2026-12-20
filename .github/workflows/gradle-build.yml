@@ -92,11 +92,13 @@ jobs:
       - name: Shellcheck
         run: shellcheck -x .github/actions/*.sh .github/actions/*/*.sh
 
+      # A cache of its own that this job saves, because the fixture needs dependencies that the jobs above never download: the libraries of its modules,
+      # and the classpath of the plugins resolved through its own repositories, which Gradle caches apart from those of the plugins' build. With the cache
+      # of the jobs above, every run asked Maven Central for these again, and a 429 from there failed the job.
       - name: Set up Java and Gradle
         uses: $/.github/actions/setup-gradle-build
         with:
-          cache-name: build
-          save-cache: 'false'
+          cache-name: maven-repository-actions
           java-version: '25'
 
       - name: Stage the plugins
@@ -110,6 +112,9 @@ jobs:
 
       - name: Test check-release-source
         run: .github/actions/check-release-source/test.sh
+
+      - name: Test check-release-attestation
+        run: .github/actions/check-release-attestation/test.sh
 
       - name: Test check-maven-central-rules
         run: .github/actions/check-maven-central-rules/test.sh

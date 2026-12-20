@@ -96,13 +96,18 @@ run_deploy
 check 'succeeds' succeeded
 check 'asks for both POMs whether they are published' equals "$(jq -r 'select(.path | endswith("/published")) | .query | "\(.namespace):\(.name):\(.version)"' "${case_dir}/portal/requests")" \
     $'org.framefork:acorn-core:1.2.3\norg.framefork.acorn:org.framefork.acorn.gradle.plugin:1.2.3'
+check 'says what it asks the Portal for each POM and what came back' equals "$(grep -F '  GET ' "${case_dir}/output")" \
+    $'  GET /api/v1/publisher/published?namespace=org.framefork&name=acorn-core&version=1.2.3: HTTP 200, published false\n  GET /api/v1/publisher/published?namespace=org.framefork.acorn&name=org.framefork.acorn.gradle.plugin&version=1.2.3: HTTP 200, published false'
 check 'uploads once' equals "$(count_requests 'POST /api/v1/publisher/upload')" 1
 check 'uploads the zip unchanged' cmp "${case_dir}/portal/bundle" "$zip"
 check 'as a deployment that is published automatically, with the name' equals \
     "$(jq -c 'select(.path | endswith("/upload")) | .query' "${case_dir}/portal/requests")" '{"name":"acorn-1.2.3","publishingType":"AUTOMATIC"}'
 check 'asks for the status of the deployment it uploaded until it is published' equals \
     "$(jq -r 'select(.path | endswith("/status")) | .query.id' "${case_dir}/portal/requests" | sort | uniq -c | awk '{ print $1, $2 }')" '5 28570f16-da32-4c14-bd2e-c1acc0782365'
-check 'says each state once' equals "$(grep -c '^Deployment 28570f16-da32-4c14-bd2e-c1acc0782365: ' "${case_dir}/output")" 5
+check 'says how often it asks' output_contains 'asking the Portal every 0.05 s, for at most 5 s'
+check 'says the state and the time on each poll' equals \
+    "$(grep -E '^Deployment 28570f16-da32-4c14-bd2e-c1acc0782365: [A-Z]+, [0-9]+ s after the upload$' "${case_dir}/output" | cut -d ' ' -f 3)" \
+    $'PENDING,\nVALIDATING,\nVALIDATED,\nPUBLISHING,\nPUBLISHED,'
 check 'says that Maven Central has published it' output_contains 'Maven Central has published version 1.2.3'
 # The backticks are meant literally, Markdown in the summary.
 # shellcheck disable=SC2016
@@ -115,6 +120,7 @@ echo '{"org.framefork:acorn-core": true, "org.framefork.acorn:org.framefork.acor
 run_deploy
 check 'succeeds' succeeded
 check 'says so' output_contains 'All 2 POMs of version 1.2.3 are already on Maven Central, nothing to upload'
+check 'says what came back for each POM' equals "$(grep -c ': HTTP 200, published true$' "${case_dir}/output")" 2
 check 'uploads nothing' uploaded_nothing
 check 'the summary says so' summary_contains 'nothing was uploaded'
 
@@ -162,9 +168,12 @@ check 'says that the upload failed' output_contains 'the upload failed (HTTP 201
 check 'the only workflow command is the error' only_error
 
 setup_case 'a Portal that does not answer about a deployment for a while'
-echo '[{"http": 502}, {"http": 502}, {"http": 502}, "PUBLISHING", {"http": 500}, "PUBLISHED"]' > "${case_dir}/portal/states"
+echo '[{"http": 502}, {"http": 502}, {"http": 502}, "PUBLISHING", {"http": 500}, {"deploymentState": 1}, "PUBLISHED"]' > "${case_dir}/portal/states"
 run_deploy
 check 'succeeds' succeeded
+check 'says on each poll what was wrong' equals "$(grep -oE 'no proper answer from the Portal \(.*\), [0-9]+ s after the upload, [0-9] in a row$' "${case_dir}/output" | sed -E 's/, [0-9]+ s after/, after/')" \
+    $'no proper answer from the Portal (HTTP 502), after the upload, 1 in a row\nno proper answer from the Portal (HTTP 502), after the upload, 2 in a row\nno proper answer from the Portal (HTTP 502), after the upload, 3 in a row\nno proper answer from the Portal (HTTP 500), after the upload, 1 in a row\nno proper answer from the Portal (HTTP 200 without a deploymentState), after the upload, 2 in a row'
+check 'runs no workflow command' equals "$(workflow_commands)" ''
 
 setup_case 'a Portal that stops answering about a deployment'
 echo '["PUBLISHING", {"http": 502}]' > "${case_dir}/portal/states"
@@ -188,6 +197,9 @@ for http in 401 404 500; do
     check 'says so' output_contains "the Portal did not say whether org.framefork:acorn-core:1.2.3 is published (HTTP ${http}), so nothing was uploaded"
     check 'uploads nothing' uploaded_nothing
     check 'asks three times only when the Portal had an error' equals "$(count_requests 'GET /api/v1/publisher/published')" "$([[ "$http" == 500 ]] && echo 3 || echo 1)"
+    answers="HTTP ${http}, not an answer"
+    [[ "$http" != 500 ]] || answers=$'HTTP 500, asking again in 1 s\nHTTP 500, asking again in 2 s\n'"$answers"
+    check 'says what came back each time' equals "$(grep -F '  GET /api/v1/publisher/published?namespace=org.framefork&name=acorn-core&' "${case_dir}/output" | sed 's/^.*: //')" "$answers"
 done
 
 for answer in '{}' '{"published": "true"}' '[true]'; do
@@ -196,6 +208,7 @@ for answer in '{}' '{"published": "true"}' '[true]'; do
     run_deploy
     check 'fails' failed
     check 'says so' output_contains 'the Portal did not say whether org.framefork:acorn-core:1.2.3 is published (HTTP 200), so nothing was uploaded'
+    check 'says what came back' output_contains '  GET /api/v1/publisher/published?namespace=org.framefork&name=acorn-core&version=1.2.3: HTTP 200, not an answer'
     check 'uploads nothing' uploaded_nothing
 done
 
