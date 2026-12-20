@@ -102,7 +102,10 @@ check 'as a deployment that is published automatically, with the name' equals \
     "$(jq -c 'select(.path | endswith("/upload")) | .query' "${case_dir}/portal/requests")" '{"name":"acorn-1.2.3","publishingType":"AUTOMATIC"}'
 check 'asks for the status of the deployment it uploaded until it is published' equals \
     "$(jq -r 'select(.path | endswith("/status")) | .query.id' "${case_dir}/portal/requests" | sort | uniq -c | awk '{ print $1, $2 }')" '5 28570f16-da32-4c14-bd2e-c1acc0782365'
-check 'says each state once' equals "$(grep -c '^Deployment 28570f16-da32-4c14-bd2e-c1acc0782365: ' "${case_dir}/output")" 5
+check 'says how often it asks' output_contains 'asking the Portal every 0.05 s, for at most 5 s'
+check 'says the state and the time on each poll' equals \
+    "$(grep -E '^Deployment 28570f16-da32-4c14-bd2e-c1acc0782365: [A-Z]+, [0-9]+ s after the upload$' "${case_dir}/output" | cut -d ' ' -f 3)" \
+    $'PENDING,\nVALIDATING,\nVALIDATED,\nPUBLISHING,\nPUBLISHED,'
 check 'says that Maven Central has published it' output_contains 'Maven Central has published version 1.2.3'
 # The backticks are meant literally, Markdown in the summary.
 # shellcheck disable=SC2016
@@ -162,9 +165,12 @@ check 'says that the upload failed' output_contains 'the upload failed (HTTP 201
 check 'the only workflow command is the error' only_error
 
 setup_case 'a Portal that does not answer about a deployment for a while'
-echo '[{"http": 502}, {"http": 502}, {"http": 502}, "PUBLISHING", {"http": 500}, "PUBLISHED"]' > "${case_dir}/portal/states"
+echo '[{"http": 502}, {"http": 502}, {"http": 502}, "PUBLISHING", {"http": 500}, {"deploymentState": 1}, "PUBLISHED"]' > "${case_dir}/portal/states"
 run_deploy
 check 'succeeds' succeeded
+check 'says on each poll what was wrong' equals "$(grep -oE 'no proper answer from the Portal \(.*\), [0-9]+ s after the upload, [0-9] in a row$' "${case_dir}/output" | sed -E 's/, [0-9]+ s after/, after/')" \
+    $'no proper answer from the Portal (HTTP 502), after the upload, 1 in a row\nno proper answer from the Portal (HTTP 502), after the upload, 2 in a row\nno proper answer from the Portal (HTTP 502), after the upload, 3 in a row\nno proper answer from the Portal (HTTP 500), after the upload, 1 in a row\nno proper answer from the Portal (HTTP 200 without a deploymentState), after the upload, 2 in a row'
+check 'runs no workflow command' equals "$(workflow_commands)" ''
 
 setup_case 'a Portal that stops answering about a deployment'
 echo '["PUBLISHING", {"http": 502}]' > "${case_dir}/portal/states"

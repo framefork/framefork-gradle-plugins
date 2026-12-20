@@ -126,13 +126,20 @@ class Portal:
         return deployment_id
 
     def status(self, deployment_id):
-        """The answer of POST /api/v1/publisher/status, or None if the Portal did not answer properly."""
+        """The answer of POST /api/v1/publisher/status and None, or None and what was wrong if the Portal did not answer properly."""
         try:
             status, body = self.request("POST", "/api/v1/publisher/status", {"id": deployment_id})
-            answer = json.loads(body) if status == 200 else None
-        except (OSError, ValueError):
-            return None
-        return answer if isinstance(answer, dict) and isinstance(answer.get("deploymentState"), str) else None
+        except OSError as error:
+            return None, f"no connection, {type(error).__name__}"
+        if status != 200:
+            return None, f"HTTP {status}"
+        try:
+            answer = json.loads(body)
+        except ValueError:
+            answer = None
+        if isinstance(answer, dict) and isinstance(answer.get("deploymentState"), str):
+            return answer, None
+        return None, "HTTP 200 without a deploymentState"
 
 
 def poms_of(zip_path, version):
@@ -172,21 +179,24 @@ def main(zip_path, version, name):
              "(https://central.sonatype.com/publishing/deployments) before anything else; nothing was uploaded")
 
     deployment_id = portal.upload(zip_path, name)
-    print(f"Uploaded {zip_path.name} with {len(poms)} POMs as deployment {deployment_id}, waiting until Maven Central has published it")
+    print(f"Uploaded {zip_path.name} with {len(poms)} POMs as deployment {deployment_id}. Waiting until Maven Central has published it, which takes"
+          f" several minutes; asking the Portal every {interval:g} s, for at most {limit:.0f} s")
     summary(f"Maven Central: deployment `{deployment_id}` of {name}, {len(poms)} POMs.")
-    deadline = time.monotonic() + limit
+    started = time.monotonic()
+    deadline = started + limit
     failed_polls, state = 0, None
     while True:
-        answer = portal.status(deployment_id)
+        answer, problem = portal.status(deployment_id)
+        elapsed = f"{time.monotonic() - started:.0f} s after the upload"
         if answer is None:
             failed_polls += 1
+            print(f"Deployment {deployment_id}: no proper answer from the Portal ({problem}), {elapsed}, {failed_polls} in a row")
             if failed_polls > FAILED_POLLS_ALLOWED:
                 fail(f"the Portal did not answer about deployment {deployment_id} {failed_polls} times in a row. {RERUN}")
         else:
             failed_polls = 0
-            if answer["deploymentState"] != state:
-                state = answer["deploymentState"]
-                print(f"Deployment {deployment_id}: {state if re.fullmatch(r'[A-Z_]{1,30}', state) else safe(state)}")
+            state = answer["deploymentState"]
+            print(f"Deployment {deployment_id}: {state if re.fullmatch(r'[A-Z_]{1,30}', state) else safe(state)}, {elapsed}")
             if state == "PUBLISHED":
                 summary("Final state: PUBLISHED.")
                 print(f"Maven Central has published version {version}")
@@ -207,6 +217,8 @@ def main(zip_path, version, name):
 
 
 if __name__ == "__main__":
+    # Each line at once, also when the output is a pipe as on the runner, so that the long wait shows its progress while it happens.
+    sys.stdout.reconfigure(line_buffering=True)
     if len(sys.argv) != 4:
         fail("usage: deploy.py ZIP VERSION NAME")
     main(Path(sys.argv[1]), sys.argv[2], sys.argv[3])
