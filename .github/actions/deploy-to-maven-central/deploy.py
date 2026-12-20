@@ -83,20 +83,27 @@ class Portal:
         Sonatype's public docs do not have this endpoint. JReleaser 1.27.0 asks it the same way before its upload (MavenCentralAPI.published, with the
         groupId of the POM's path as namespace) and reads {"published": <boolean>} (PublishedStatus). JReleaser takes an answer without the field for
         false; this takes it for an error. A 404 or any other error stops both before the upload."""
+        query = {"namespace": group, "name": artifact, "version": version}
         for attempt in range(3):
+            # The values come from paths that match POM, which allows no character that could make a workflow command, so they are printed as they are.
+            asked = f"GET /api/v1/publisher/published?{urllib.parse.urlencode(query)}"
             try:
-                status, body = self.request("GET", "/api/v1/publisher/published", {"namespace": group, "name": artifact, "version": version})
+                status, body = self.request("GET", "/api/v1/publisher/published", query)
+                got = f"HTTP {status}"
             except OSError as error:
-                status, body = None, repr(error)
+                status, body, got = None, repr(error), f"no connection, {type(error).__name__}"
             if status == 200:
                 try:
                     answer = json.loads(body)
                 except ValueError:
                     answer = None
                 if isinstance(answer, dict) and isinstance(answer.get("published"), bool):
+                    print(f"  {asked}: HTTP 200, published {json.dumps(answer['published'])}")
                     return answer["published"]
             if (status is not None and status < 500 and status != 429) or attempt == 2:
+                print(f"  {asked}: {got}, not an answer")
                 break
+            print(f"  {asked}: {got}, asking again in {2 ** attempt} s")
             time.sleep(2 ** attempt)
         show(body)
         fail(f"the Portal did not say whether {group}:{artifact}:{version} is published (HTTP {status}), so nothing was uploaded. {RERUN}")
@@ -168,6 +175,7 @@ def main(zip_path, version, name):
     portal = Portal(os.environ.get("MAVEN_CENTRAL_PORTAL", "https://central.sonatype.com"), username, token)
     interval, limit = float(os.environ.get("POLL_SECONDS", "30")), float(os.environ.get("POLL_TIMEOUT_SECONDS", "3600"))
 
+    print(f"Asking the Portal whether the {len(poms)} POMs of version {version} are published already")
     published = [coordinates for coordinates in poms if portal.published(*coordinates)]
     if len(published) == len(poms):
         print(f"All {len(poms)} POMs of version {version} are already on Maven Central, nothing to upload")
