@@ -11,7 +11,8 @@ name: Shared release of a Maven repository
 # GitHub refuses a called workflow at startup if any of its jobs asks for a permission that the caller does not grant, even if that job would be skipped.
 # So both targets need the same permissions. A repository that calls this workflow has to
 #   - call it with a version tag of this repository, as `@v<version>`. framefork/maven.framefork.org refuses a release that was made by this workflow from a
-#     commit hash or a branch other than main, so the job build refuses that too for that target. Only this repository itself calls it without a tag, on main
+#     commit hash or a branch other than main, and the deploy to Maven Central refuses a zip that it attested when called by anything but a version tag,
+#     so the job build refuses both before it builds. Only this repository itself calls it without a tag, on main
 #   - be public, because GitHub attests files of private repositories only in its Enterprise Cloud plan
 #   - grant the calling job actions: read, attestations: write, contents: write and id-token: write
 #   - pass the secrets below that its target needs by name, not with `secrets: inherit`: the two GPG_* always, the two MAVENCENTRAL_*
@@ -124,6 +125,12 @@ jobs:
         uses: $/.github/actions/check-release-source
         with:
           default-branch: ${{ github.event.repository.default_branch }}
+          workflow-ref: ${{ job.workflow_ref }}
+
+      - name: Check that the deploy to Maven Central will accept the attestation
+        if: inputs.deploy-to == 'maven-central'
+        uses: $/.github/actions/check-release-attestation
+        with:
           workflow-ref: ${{ job.workflow_ref }}
 
       - name: Check that the release may start
@@ -313,12 +320,14 @@ jobs:
             packed/**
 
       # Tags the released commit, not the head of the branch. gh makes a draft, uploads the zip and then publishes, so there is never a release without it.
-      # The notes are a placeholder for the ones written by hand; title and notes stay editable on an immutable release.
+      # The notes are a placeholder for the ones written by hand; title and notes stay editable on an immutable release. Their command checks for the
+      # exact signer of this run, this workflow at the ref that it was called by.
       - name: Create the GitHub release
         if: steps.existing.outputs.released == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: v${{ inputs.version }}
+          WORKFLOW_REF: ${{ job.workflow_ref }}
         run: |
           notes="Release notes follow.
 
@@ -327,7 +336,7 @@ jobs:
           \`\`\`bash
           gh release download ${TAG} --repo ${GITHUB_REPOSITORY} --pattern maven-repository.zip
           gh attestation verify maven-repository.zip --repo ${GITHUB_REPOSITORY} \\
-            --signer-workflow framefork/framefork-gradle-plugins/.github/workflows/shared-maven-repository-release.yml
+            --cert-identity https://github.com/${WORKFLOW_REF}
           \`\`\`"
           gh release create "$TAG" maven-repository.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --notes "$notes"
 
@@ -435,13 +444,12 @@ jobs:
           fi
           echo "The zip has the digest of the release, ${actual}"
 
-      # Made by this workflow, for this repository, from the commit of this run: so it is the zip that this workflow has built, signed and checked.
+      # Made by this workflow called by a release tag, for this repository, from the commit of this run: so it is the zip that a released version of this
+      # workflow has built, signed and checked.
       - name: Check the attestation of the zip
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh attestation verify release/maven-repository.zip --repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA" --deny-self-hosted-runners \
-            --signer-workflow framefork/framefork-gradle-plugins/.github/workflows/shared-maven-repository-release.yml
+        uses: $/.github/actions/check-release-attestation
+        with:
+          zip: release/maven-repository.zip
 
       - name: Deploy
         uses: $/.github/actions/deploy-to-maven-central

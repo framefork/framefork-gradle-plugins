@@ -113,6 +113,9 @@ jobs:
       - name: Test check-release-source
         run: .github/actions/check-release-source/test.sh
 
+      - name: Test check-release-attestation
+        run: .github/actions/check-release-attestation/test.sh
+
       - name: Test check-maven-central-rules
         run: .github/actions/check-maven-central-rules/test.sh
 

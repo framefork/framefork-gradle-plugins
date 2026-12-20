@@ -128,10 +128,10 @@ gh release view v0.8.0 --repo framefork/framefork-gradle-plugins --json isImmuta
 
 gh release download v0.8.0 --repo framefork/framefork-gradle-plugins --pattern maven-repository.zip
 gh attestation verify maven-repository.zip --repo framefork/framefork-gradle-plugins \
-  --signer-workflow framefork/framefork-gradle-plugins/.github/workflows/shared-maven-repository-release.yml
+  --cert-identity https://github.com/framefork/framefork-gradle-plugins/.github/workflows/shared-maven-repository-release.yml@refs/heads/main
 ```
 
-`isImmutable` has to be `true`, and `maven-repository.zip` has to be the only asset.
+`isImmutable` has to be `true`, and `maven-repository.zip` has to be the only asset. The signer is the shared workflow at the ref that `release.yml` called it by, which is `main` for this repository; the notes of the release name the same one.
 
 ## 3. Publish it
 
@@ -197,7 +197,13 @@ jobs:
 - Set `java-version` to the JDK of the library, the `jdkVersion` in its `framefork { }` block.
 - **Grant all four permissions,** for both targets. GitHub refuses to start a called workflow if one of its jobs asks for a permission that the caller does not grant, even a job that would be skipped.
 - **Pass the secrets by name,** not with `secrets: inherit`, so that the workflow gets only those it needs.
-- The [rules for the two versions](#1-run-the-release-workflow), [the failures](#if-a-job-fails) and [new runs](#a-new-run-for-a-released-version) are the same as for this repository. Use `framefork/<library>` in the commands.
+- **`uses:` has to end in a version tag of this repository,** `@v<version>`, not a commit hash or a branch. The job "Deploy to Maven Central" accepts only a zip that the shared workflow attested when it was called by such a tag, so the job Build stops before it builds otherwise.
+- The [rules for the two versions](#1-run-the-release-workflow), [the failures](#if-a-job-fails) and [new runs](#a-new-run-for-a-released-version) are the same as for this repository. Use `framefork/<library>` in the commands, and check the zip of a release by the signer that the deploy accepts:
+
+```bash
+gh attestation verify maven-repository.zip --repo framefork/<library> --source-digest <commit of the release> --deny-self-hosted-runners \
+  --cert-identity-regex '^https://github\.com/framefork/framefork-gradle-plugins/\.github/workflows/shared-maven-repository-release\.yml@refs/tags/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+```
 
 **The library needs immutable releases switched on before its first release through this workflow.** Switch them on in the settings of the repository, under Releases, or with `gh api -X PUT repos/framefork/<library>/immutable-releases`, and check with `gh api repos/framefork/<library>/immutable-releases`. Without the setting, GitHub makes a release whose zip and tag can still be replaced, and the job "Deploy to Maven Central" refuses to upload it, in every run: no mutable release reaches Maven Central. Switching the setting on later does not lock that release, so release a new version then. With the setting on, the rules from [the start of this file](#releasing) apply:
 
@@ -225,7 +231,7 @@ If only the job "Deploy to Maven Central" failed, the GitHub release is complete
 | --- | --- |
 | Maven Central is not available | Nothing was uploaded. Choose "Re-run failed jobs" when [status.maven.org](https://status.maven.org) is green again |
 | The release is not immutable | Nothing was uploaded. Switch on immutable releases in the settings of the repository, under Releases, and release a new version |
-| The zip does not have the digest of the release, or its attestation does not verify | Nothing was uploaded. Do not deploy this release; find out how the zip or the release changed |
+| The zip does not have the digest of the release, or its attestation does not verify | Nothing was uploaded. Do not deploy this release; find out how the zip or the release changed. The job prints what it verified and the message of `gh`. A zip attested while `uses:` named a branch or a commit hash never verifies: release a new version with `@v<version>` |
 | The Portal did not say whether a POM is published | Nothing was uploaded. Usually an outage or a wrong token: fix the cause, and choose "Re-run failed jobs" |
 | Only some of the POMs are on Maven Central | Nothing was uploaded. An earlier deployment is probably still publishing: wait until the Portal shows it as published or failed, and then choose "Re-run failed jobs" |
 | The upload failed | Look in the Portal whether a deployment exists anyway. If one is publishing, wait for it. If one has failed, drop it. Then choose "Re-run failed jobs" |
