@@ -12,8 +12,8 @@ jreleaser_version=1.27.0
 jreleaser_sha256=ed2c86583cca6fdbb9baaeaa2f135a10f7a74092b6200e0d604738b22c6bd52f
 # The same version as in jreleaser.yml. JReleaser would download it itself, but without checking it, and if that failed, it would only warn, skip the
 # check of the POMs and succeed.
-pomchecker_version=1.14.0
-pomchecker_sha256=8583cc71ab0ea2ade85791a2926204355f4c4304b81d092344f8b4dcace3bcd1
+pomchecker_version=1.15.0
+pomchecker_sha256=4b19b67ffee054885222cbab74b68736d930f63edb47cddb01a305fed4da3a84
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 directory="$1" version="$2"
