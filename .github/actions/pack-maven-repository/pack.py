@@ -1,9 +1,11 @@
-"""pack.py DIRECTORY VERSION OUTPUT SIGNED: one zip with one version of a staged Maven repository. SIGNED is true or false.
+"""pack.py DIRECTORY VERSION OUTPUT SIGNED: one zip with one version of a staged Maven repository. SIGNED is true, false or jreleaser.
 
 Entries are sorted, dated 1980 and stored without compression, so the hash of the zip depends only on the names and contents of the files.
 A GitHub release cannot be changed, so a zip that framefork/maven.framefork.org would refuse must never get into one. Therefore the rules for versions,
 names, sizes, POMs and module files are the same as in its tools/. Only what depends on its libraries.toml is not known here.
-Does not verify the signatures, only that they are there: sign-maven-repository verifies each one when it makes it."""
+Does not verify the signatures, only that they are there: sign-maven-repository verifies each one when it makes it.
+SIGNED jreleaser also accepts the "BEGIN PGP MESSAGE" armor that JReleaser wrote into the .asc files of the versions it published to Maven Central.
+It is only for packing such a version again from the files on Maven Central, by hand; the release workflow never passes it."""
 import hashlib
 import json
 import re
@@ -23,6 +25,7 @@ MAX_FILES = 1023  # GitHub attests at most 1,024 files at once: these and the zi
 MAX_METADATA_BYTES = 1024 * 1024  # of a POM or a module file
 MAVEN = "{http://maven.apache.org/POM/4.0.0}"
 LEFT_OUT = re.compile(r".+\.(sha256|sha512)|maven-metadata\.xml(\.(md5|sha1|sha256|sha512))?")
+SIGNATURES = {"true": (b"-----BEGIN PGP SIGNATURE-----",), "jreleaser": (b"-----BEGIN PGP SIGNATURE-----", b"-----BEGIN PGP MESSAGE-----"), "false": ()}
 
 
 def fail(message):
@@ -78,8 +81,8 @@ def check_module(name, files):
 
 def main(directory, version, output, signed):
     output.unlink(missing_ok=True)  # after a failure there must be no zip, not even an old one
-    if signed not in ("true", "false"):
-        fail("signed has to be true or false")
+    if signed not in SIGNATURES:
+        fail("signed has to be true, false or jreleaser")
     if not VERSION.fullmatch(version):
         fail(f"the version {version!r} could not be published. Allowed are 1.2, 1.2.3 and 1.2.3.4, optionally with -alpha-1, -beta-1, -milestone-1 or -rc-1 at the end")
     if not directory.is_dir():
@@ -128,9 +131,9 @@ def main(directory, version, output, signed):
                 fail(f"{name}{suffix} is missing")
             if files[name + suffix].read_bytes() != algorithm(content).hexdigest().encode():
                 fail(f"{name}{suffix} does not match its file")
-        if signed == "true" and not (name + ".asc" in files and files[name + ".asc"].read_bytes().startswith(b"-----BEGIN PGP SIGNATURE-----")):
+        if SIGNATURES[signed] and not (name + ".asc" in files and files[name + ".asc"].read_bytes().startswith(SIGNATURES[signed])):
             fail(f"{name}.asc is missing or not a signature")
-        wanted += [name, *(name + suffix for suffix in CHECKSUMS), *([name + ".asc"] if signed == "true" else [])]
+        wanted += [name, *(name + suffix for suffix in CHECKSUMS), *([name + ".asc"] if SIGNATURES[signed] else [])]
 
     if other := sorted(files.keys() - set(wanted)):
         fail(f"{other[0]}: does not belong into the zip")

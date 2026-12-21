@@ -10,9 +10,10 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source-path=SCRIPTDIR source=../staged-plugins-test.sh
 source "${here}/../staged-plugins-test.sh"
 
-sign_all() {
+sign_all() { # sign_all [ARMOR]
+    local armor="${1-PGP SIGNATURE}"
     find "${case_dir}/staged" \( -name '*.jar' -o -name '*.pom' -o -name '*.module' \) -print0 |
-        while IFS= read -r -d '' file; do echo '-----BEGIN PGP SIGNATURE-----' > "${file}.asc"; done
+        while IFS= read -r -d '' file; do echo "-----BEGIN ${armor}-----" > "${file}.asc"; done
 }
 
 run_pack() { # run_pack [SIGNED] [VERSION]
@@ -96,6 +97,32 @@ setup_case 'an empty signature'
 sign_all
 : > "${case_dir}/staged/${artifact}.module.asc"
 refuses '.module.asc is missing or not a signature'
+
+setup_case 'signatures as JReleaser wrote them'
+sign_all 'PGP MESSAGE'
+run_pack jreleaser
+check 'succeeds' succeeded
+check 'the zip has 36 files' equals "$(names | wc -l)" 36
+
+setup_case 'signatures as JReleaser wrote them, without jreleaser'
+sign_all 'PGP MESSAGE'
+refuses '.asc is missing or not a signature'
+
+setup_case 'signatures of both kinds, with jreleaser'
+sign_all
+echo '-----BEGIN PGP MESSAGE-----' > "${case_dir}/staged/${artifact}.module.asc"
+run_pack jreleaser
+check 'succeeds' succeeded
+
+setup_case 'a missing signature, with jreleaser'
+sign_all 'PGP MESSAGE'
+rm "${case_dir}/staged/${artifact}.module.asc"
+refuses '.module.asc is missing or not a signature' jreleaser
+
+setup_case 'a public key instead of a signature, with jreleaser'
+sign_all 'PGP MESSAGE'
+echo '-----BEGIN PGP PUBLIC KEY BLOCK-----' > "${case_dir}/staged/${artifact}.module.asc"
+refuses '.module.asc is missing or not a signature' jreleaser
 
 setup_case 'signatures where none are expected'
 sign_all
@@ -292,7 +319,7 @@ rm -r "${case_dir}/staged" && mkdir "${case_dir}/staged"
 refuses 'there is no POM of version'
 
 setup_case 'a wrong value of signed'
-refuses 'signed has to be true or false' maybe
+refuses 'signed has to be true, false or jreleaser' maybe
 
 setup_case 'a named pipe'
 sign_all
