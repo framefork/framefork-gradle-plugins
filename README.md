@@ -31,7 +31,7 @@ pluginManagement {
 }
 
 plugins {
-    id("org.framefork.build") version "0.8.0"
+    id("org.framefork.build") version "0.11.0"
 }
 
 framefork {
@@ -43,6 +43,8 @@ framefork {
 ```
 
 The plugins are published on `https://maven.framefork.org`. Versions up to 0.7.3 are on Maven Central too. Keep the `content` filter: it stops Gradle from asking that server for anything but these plugins.
+
+**Upgrade the plugin and the shared workflows together.** A framefork library also calls the shared workflows of this repository, pinned to a release tag such as `@v0.11.0`. When a new version of this repository is released, bump `org.framefork.build` in `settings.gradle.kts` and the `@vX.Y.Z` tag of every shared workflow in `.github/workflows/` to that version, in one pull request. See [Upgrading a library](RELEASING.md#upgrading-a-library).
 
 The settings plugin discovers subprojects under `modules/` (published libraries) and `testing/` (internal test modules), so each module only declares which convention it wants — **version-less**, because the settings plugin puts them on the classpath:
 
@@ -146,7 +148,7 @@ To try an unreleased version against a real consumer without publishing, `publis
 - [Troubleshooting](docs/troubleshooting.md) — common adoption failures (annotation-library `-Werror` breaks, JDK-knob errors, javadoc doclint, Kotlin, dependency locking) and their fixes.
 - [Design decisions](docs/design-decisions.md) — why the suite is built the way it is (distribution, structure, the JDK model, the strictness stack, config-cache safety).
 - [Contributing](CONTRIBUTING.md) — building, testing, the codebase map, and the invariants a change must preserve.
-- [Releasing](RELEASING.md) — the release procedure: running the workflow, publishing on `maven.framefork.org`, what to do when a job fails, and the changelog.
+- [Releasing](RELEASING.md) — the release procedure: running the workflow, publishing on `maven.framefork.org`, what to do when a job fails, the changelog, upgrading a library, and adding the zip to an old release.
 
 ## License
 

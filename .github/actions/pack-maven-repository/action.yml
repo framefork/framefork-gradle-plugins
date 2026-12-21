@@ -17,7 +17,10 @@ inputs:
     description: The zip to write, outside of the directory.
     required: true
   signed:
-    description: Whether every file has to have an .asc. With 'false', none may have one.
+    description: >-
+      Whether every file has to have an .asc. With 'true', each .asc has to start with the "BEGIN PGP SIGNATURE" armor; with 'false', none may have one.
+      'jreleaser' also accepts the "BEGIN PGP MESSAGE" armor that JReleaser wrote. It exists only to pack again, by hand, a version that is already on
+      Maven Central and whose .asc files JReleaser wrote. The release workflow always uses 'true'.
     required: false
     default: 'true'
 
