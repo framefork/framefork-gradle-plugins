@@ -1,7 +1,7 @@
 [versions]
 # Pins the suite's own JUnit test dependency. The JUnit version injected into consumer projects lives separately in
 # TestConventions.kt (TestConventionsVersions.JUNIT_BOM) — keep the two on the same release when bumping.
-junit = "5.11.4"
+junit = "6.1.3"
 errorpronePlugin = "5.1.1"
 nullawayPlugin = "3.1.0"
 testLoggerPlugin = "4.0.0"

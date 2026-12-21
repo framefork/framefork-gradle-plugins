@@ -45,7 +45,7 @@ Deliberately **not** `gradle.beforeProject{}` (deprecated / CC-violation), `root
 
 ## 5. Three-knob JDK model
 
-- **`minJavaVersion`** (default 17) → `options.release` on **all** `JavaCompile` (main + test) + Kotlin `jvmTarget`. The bytecode target — the minimum Java a consumer needs. `options.release` (not `source`/`targetCompatibility`) for real ct.sym API-surface enforcement.
+- **`minJavaVersion`** (default 17) → `options.release` on **all** `JavaCompile` (main + test) + Kotlin `jvmTarget`. The bytecode target — the minimum Java a consumer needs. `options.release` (not `source`/`targetCompatibility`) for real ct.sym API-surface enforcement. The injected JUnit 6 is built for Java 17, so the tests of a module with `minJavaVersion` below 17 do not compile against it.
 - **`jdkVersion`** (default 21) → the compile **toolchain**, overridable via `-Pjdk.version`. Must be ≥ 21 because **Error Prone 2.50 requires JDK 21+ to run** — so compilation is always on a modern JDK, emitting older `--release` bytecode. (This is why "compile on the matrix JDK, including 17" is wrong.)
 - **`testsJdkVersion`** → the test-runtime launcher (`javaToolchains.launcherFor`), overridable via `-Ptests.jdk.version`, defaulting to the resolved `jdkVersion`.
 

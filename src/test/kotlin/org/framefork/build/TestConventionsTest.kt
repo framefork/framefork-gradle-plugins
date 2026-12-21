@@ -16,7 +16,7 @@ class TestConventionsTest {
     private lateinit var project: Project
 
     @JupiterTest
-    fun `applies test-logger and wires the JUnit 5 consumer dependencies`() {
+    fun `applies test-logger and wires the JUnit Jupiter consumer dependencies`() {
         applyPlugin()
 
         assertTrue(project.plugins.hasPlugin("com.adarshr.test-logger"), "test-logger plugin applied")

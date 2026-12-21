@@ -8,7 +8,7 @@ import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.withType
 
 /**
- * Uniform testing setup for every library module: JUnit 5 on the JUnit Platform, readable test-logger output, and a
+ * Uniform testing setup for every library module: JUnit Jupiter 6 on the JUnit Platform, readable test-logger output, and a
  * hard guarantee that stray JUnit 4 never reaches the classpath. Applied by both `library-*` plugins.
  *
  * The JUnit BOM version injected into consumer projects is declared in [TestConventionsVersions].
@@ -62,5 +62,5 @@ internal fun Project.configureTestConventions() {
  * The two mean different things but should track the same release — bump both together so the suite tests on what it ships.
  */
 internal object TestConventionsVersions {
-    const val JUNIT_BOM: String = "5.11.4"
+    const val JUNIT_BOM: String = "6.1.3"
 }

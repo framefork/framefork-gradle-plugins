@@ -8,7 +8,7 @@ Apply one plugin and every library module gets, consistently:
 
 - **Java toolchain model** — compile on a modern JDK, emit older-`--release` bytecode, run tests on a configurable JDK (compile-modern / target-old / test-anywhere).
 - **Static-analysis strictness** — [Error Prone](https://errorprone.info/) + [NullAway](https://github.com/uber/NullAway) in JSpecify mode (`onlyNullMarked` + `jspecifyMode`), with `@NullMarked` `package-info` generation, over `-Werror`.
-- **Tests** — JUnit 5 on the JUnit Platform + readable [test-logger](https://github.com/radarsh/gradle-test-logger-plugin) output, with stray JUnit 4 substituted away.
+- **Tests** — JUnit Jupiter 6 on the JUnit Platform + readable [test-logger](https://github.com/radarsh/gradle-test-logger-plugin) output, with stray JUnit 4 substituted away.
 - **Publishing** — `maven-publish` staging with a full POM, sources and javadoc jars (for published library modules).
 - **Javadoc** — doclint without the `missing` group (no `warning: no comment` noise; broken HTML and links still fail), and no bundled web fonts on JDK 23+ javadoc.
 - **Kotlin** — applied automatically only to modules that actually contain Kotlin sources.

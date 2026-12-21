@@ -21,14 +21,14 @@ gradlePlugin {
             implementationClass = "org.framefork.build.LibraryPublishedPlugin"
             displayName = "Framefork Build — published library conventions"
             description = "Convention plugin (applied version-less) for a published library module: Java toolchain and --release conventions, " +
-                "Error Prone + NullAway + JSpecify strictness, JUnit 5 + test-logger, and maven-publish staging with a full POM."
+                "Error Prone + NullAway + JSpecify strictness, JUnit 6 + test-logger, and maven-publish staging with a full POM."
         }
         register("frameforkLibraryInternal") {
             id = "org.framefork.build.library-internal"
             implementationClass = "org.framefork.build.LibraryInternalPlugin"
             displayName = "Framefork Build — internal library conventions"
             description = "Convention plugin (applied version-less) for a non-published testing/ module: identical to library-published " +
-                "minus publishing — Java toolchain and --release conventions, Error Prone + NullAway + JSpecify strictness, and JUnit 5 + test-logger."
+                "minus publishing — Java toolchain and --release conventions, Error Prone + NullAway + JSpecify strictness, and JUnit 6 + test-logger."
         }
         register("frameforkAutoService") {
             id = "org.framefork.build.auto-service"
@@ -84,7 +84,7 @@ publishing {
             pom {
                 name = "${project.group}:${project.name}"
                 description = "Framefork Gradle convention plugin suite: a settings entrypoint plus published/internal library convention plugins " +
-                    "wiring Java toolchain conventions, Error Prone + NullAway + JSpecify strictness, JUnit 5, and maven-publish staging."
+                    "wiring Java toolchain conventions, Error Prone + NullAway + JSpecify strictness, JUnit 6, and maven-publish staging."
                 url = "https://github.com/framefork/framefork-gradle-plugins"
                 inceptionYear = "2025"
                 licenses {
