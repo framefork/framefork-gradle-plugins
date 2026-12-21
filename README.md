@@ -72,13 +72,13 @@ plugins {
 }
 ```
 
-**Kotlin modules** need one thing more. The base wiring is javac's `annotationProcessor`, which only processes **Java** sources — `@AutoService` on a *Kotlin* class generates nothing through it (it fails open, silently). So a Kotlin module also applies a Kotlin annotation-processing backend, and `auto-service` wires the auto-service processor onto whichever one it finds (order-independent). Prefer **KSP** — it needs a version matching your Kotlin (KSP is not on the suite's classpath, unlike the `kotlin("…")` companions):
+**Kotlin modules** need one thing more. The base wiring is javac's `annotationProcessor`, which only processes **Java** sources — `@AutoService` on a *Kotlin* class generates nothing through it (it fails open, silently). So a Kotlin module also applies a Kotlin annotation-processing backend, and `auto-service` wires the auto-service processor onto whichever one it finds (order-independent). Prefer **KSP** — it needs a version that supports your Kotlin (KSP is not on the suite's classpath, unlike the `kotlin("…")` companions):
 
 ```kotlin
-// KSP (preferred) — pick the KSP release matching the suite's bundled Kotlin
+// KSP (preferred) — pick a KSP release that supports the suite's bundled Kotlin 2.4.21
 plugins {
     id("org.framefork.build.library-published")
-    id("com.google.devtools.ksp") version "2.2.21-2.0.5"
+    id("com.google.devtools.ksp") version "2.3.16"
     id("org.framefork.build.auto-service")
 }
 ```

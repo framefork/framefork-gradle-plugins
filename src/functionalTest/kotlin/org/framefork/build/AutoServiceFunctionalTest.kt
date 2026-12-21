@@ -157,7 +157,7 @@ class AutoServiceFunctionalTest {
         val pluginVersion = requireNotNull(System.getProperty("framefork.pluginVersion")) { "framefork.pluginVersion must be set by the functionalTest task" }
 
         // KSP is not on the suite's classpath (unlike kotlin("jvm")/kotlin("kapt")), so a KSP consumer must declare a
-        // version — pinned here to the KSP release matching the suite's bundled Kotlin 2.2.21.
+        // version — pinned here to a KSP release that supports the suite's bundled Kotlin 2.4.21.
         write(
             "settings.gradle.kts",
             """
@@ -300,7 +300,7 @@ class AutoServiceFunctionalTest {
     }
 
     private companion object {
-        // The KSP release aligned to the suite's bundled Kotlin 2.2.21 (KSP versions are `<kotlin>-<ksp>`); latest for that line.
-        const val KSP_PLUGIN_VERSION = "2.2.21-2.0.5"
+        // The newest KSP release. Since 2.3.0, KSP versions no longer carry a Kotlin version; 2.3.15+ needs Kotlin Gradle plugin 2.2.10+.
+        const val KSP_PLUGIN_VERSION = "2.3.16"
     }
 }

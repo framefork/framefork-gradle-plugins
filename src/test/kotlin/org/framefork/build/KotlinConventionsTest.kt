@@ -2,6 +2,8 @@ package org.framefork.build
 
 import org.gradle.testfixtures.ProjectBuilder
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -28,6 +30,20 @@ class KotlinConventionsTest {
     }
 
     @JupiterTest
+    fun `a Kotlin module compiles for Kotlin 2_2 and depends on the 2_2 standard library, whatever compiler the suite bundles`() {
+        write("src/main/kotlin/demo/Demo.kt", "package demo\n\npublic class Demo\n")
+        val project = ProjectBuilder.builder().withProjectDir(projectDir).build()
+        seedFrameforkProjectExtension(project)
+
+        project.plugins.apply(LibraryPublishedPlugin::class.java)
+
+        val kotlin = project.extensions.getByType(KotlinJvmProjectExtension::class.java)
+        assertEquals(KotlinVersion.KOTLIN_2_2, kotlin.compilerOptions.languageVersion.get())
+        assertEquals(KotlinVersion.KOTLIN_2_2, kotlin.compilerOptions.apiVersion.get())
+        assertEquals("2.2.21", kotlin.coreLibrariesVersion)
+    }
+
+    @JupiterTest
     fun `applying library conventions to a pure-Java module leaves Kotlin unapplied`() {
         write("src/main/java/demo/Demo.java", "package demo;\n\npublic final class Demo {\n}\n")
         val project = ProjectBuilder.builder().withProjectDir(projectDir).build()
@@ -47,14 +63,14 @@ class KotlinConventionsTest {
     @JupiterTest
     fun `in-range minJavaVersion maps to the matching Kotlin JVM target`() {
         assertEquals(JvmTarget.JVM_17, kotlinJvmTargetFor(17))
-        assertEquals(JvmTarget.JVM_24, kotlinJvmTargetFor(24))
+        assertEquals(JvmTarget.JVM_26, kotlinJvmTargetFor(26))
     }
 
     @JupiterTest
     fun `a minJavaVersion Kotlin cannot emit fails with a message naming the supported range`() {
-        for (unsupported in intArrayOf(7, 25)) {
+        for (unsupported in intArrayOf(7, 27)) {
             val error = assertThrows(IllegalArgumentException::class.java) { kotlinJvmTargetFor(unsupported) }
-            assertTrue(error.message!!.contains("minJavaVersion 8..24"), error.message)
+            assertTrue(error.message!!.contains("minJavaVersion 8..26"), error.message)
         }
     }
 

@@ -53,7 +53,7 @@ The plugin **generates** a JSpecify `@NullMarked` `package-info.java` for every 
 
 > `org.framefork.build.auto-service: '<module>' has Kotlin sources but no Kotlin annotation-processing backend (KSP or kapt) is applied …`
 
-Fix: apply a backend alongside `auto-service`. **KSP** is preferred — it needs a version matching your Kotlin (it's not on the suite's classpath): `id("com.google.devtools.ksp") version "<version>"` (e.g. `2.2.21-2.0.5` for the suite's Kotlin 2.2.21). As a fallback, **kapt** resolves version-less off the suite classpath: `kotlin("kapt")`. The plugin then wires the auto-service processor onto whichever it finds, order-independent. Two caveats: the KSP processor (`auto-service-ksp`) does **not** merge hand-written `META-INF/services` files, only classes it processes; and with kapt, never set `keepJavacAnnotationProcessors = true` — it re-runs the processor over the Java sources and duplicates service entries.
+Fix: apply a backend alongside `auto-service`. **KSP** is preferred — it needs a version that supports your Kotlin (it's not on the suite's classpath): `id("com.google.devtools.ksp") version "<version>"` (e.g. `2.3.16` for the suite's Kotlin 2.4.21; since 2.3.0, KSP versions no longer carry a Kotlin version). As a fallback, **kapt** resolves version-less off the suite classpath: `kotlin("kapt")`. The plugin then wires the auto-service processor onto whichever it finds, order-independent. Two caveats: the KSP processor (`auto-service-ksp`) does **not** merge hand-written `META-INF/services` files, only classes it processes; and with kapt, never set `keepJavacAnnotationProcessors = true` — it re-runs the processor over the Java sources and duplicates service entries.
 
 ## Dependency locking
 
