@@ -213,6 +213,15 @@ gh attestation verify maven-repository.zip --repo framefork/<library> --source-d
 
 **A branch for an older line needs the same files in `.github/workflows/` as the default branch.** GitHub refuses a release of a commit that adds or changes one. The workflow checks that before it builds and once more before it creates the release. Copy changes of these files to the older branch too.
 
+### Upgrading a library
+
+When a new version of this repository is released, upgrade a library in one pull request that bumps both to that version:
+
+- `id("org.framefork.build") version "X.Y.Z"` in `settings.gradle.kts`;
+- the `@vX.Y.Z` tag of every shared workflow that `.github/workflows/` calls, `release.yml` included.
+
+Then the library builds with the conventions and releases with the workflow of the same version.
+
 ### Switching a library from shared-jreleaser-release.yml
 
 [`shared-jreleaser-release.yml`](.github/workflows/shared-jreleaser-release.yml) is deprecated. It stays for the libraries that still call it at an older tag, such as testing-snapshots. To switch a library:
@@ -247,6 +256,33 @@ A library can also use `deploy-to: maven-framefork-org`, as this repository does
 - The library needs an entry in `libraries.toml` of [framefork/maven.framefork.org](https://github.com/framefork/maven.framefork.org#add-a-library-or-an-artifact) first. Without it, the GitHub release is made, and only the last job fails. Add the entry then, and choose "Re-run failed jobs".
 - **`uses:` has to end in a version tag of this repository,** `@v<version>`, not a commit hash or a branch: the Maven repository refuses such a release, so the job Build stops before it builds.
 - **Releases can only come from the default branch of the library.** The Maven repository refuses every other branch, and the job Build therefore stops before it builds. To release from a maintenance branch, the check in [framefork/maven.framefork.org](https://github.com/framefork/maven.framefork.org) has to allow that branch first. Do not create such a release by hand: it could not be published.
+
+## Adding the zip to an old release
+
+The releases made before this workflow had no `maven-repository.zip`. It was added by hand to the releases of this repository up to `v0.7.3` on 2026-12-17, and to those of the libraries on 2026-12-21. Such a zip is a copy of the files on Maven Central, not a product of the release workflow. To add it to another old release:
+
+1. Download every file of the version from `https://repo1.maven.org/maven2/` into an empty directory, in the Maven layout, for every module of the version.
+2. Pack them, with the zip outside of that directory:
+
+   ```bash
+   python3 -I .github/actions/pack-maven-repository/pack.py <directory> <version> maven-repository.zip jreleaser
+   ```
+
+   Pass `jreleaser` if the `.asc` files start with `-----BEGIN PGP MESSAGE-----`, the armor that JReleaser wrote. Pass `true` if they start with `-----BEGIN PGP SIGNATURE-----`. The value `jreleaser` exists only to pack a version from Maven Central again; the release workflow always packs with `true`.
+3. Unzip the zip, and compare every file with the file on Maven Central. The zip has to hold every module of the version.
+4. Verify every `.asc` with `gpgv`, against a keyring with only the key that signed the version.
+5. Upload the zip, and append the notes line:
+
+   ```bash
+   gh release upload v<version> maven-repository.zip --repo framefork/<repo>
+   gh release view v<version> --repo framefork/<repo> --json body --jq .body > notes.md
+   echo '`maven-repository.zip` was added on <date>. It was repacked from the files on Maven Central and is identical to them; it was not built by the release workflow.' >> notes.md
+   gh release edit v<version> --repo framefork/<repo> --notes-file notes.md
+   ```
+
+**Only a release that is still mutable can take the zip,** which means one created before immutable releases were switched on. The upload alone leaves it mutable. The edit of the notes locks it, and GitHub then creates its release attestation, which `gh release verify v<version> --repo framefork/<repo>` checks. After that, the zip cannot change, so check it before the upload.
+
+The zip has no attestation from the release workflow. The job "Deploy to Maven Central" and `maven.framefork.org` therefore do not accept it as a release zip.
 
 ## The other shared workflows
 
