@@ -45,7 +45,7 @@ Deliberately **not** `gradle.beforeProject{}` (deprecated / CC-violation), `root
 
 ## 5. Three-knob JDK model
 
-- **`minJavaVersion`** (default 17) → `options.release` on **all** `JavaCompile` (main + test) + Kotlin `jvmTarget`. The bytecode target — the minimum Java a consumer needs. `options.release` (not `source`/`targetCompatibility`) for real ct.sym API-surface enforcement.
+- **`minJavaVersion`** (default 17) → `options.release` on **all** `JavaCompile` (main + test) + Kotlin `jvmTarget`. The bytecode target — the minimum Java a consumer needs. `options.release` (not `source`/`targetCompatibility`) for real ct.sym API-surface enforcement. The injected JUnit 6 is built for Java 17, so the tests of a module with `minJavaVersion` below 17 do not compile against it.
 - **`jdkVersion`** (default 21) → the compile **toolchain**, overridable via `-Pjdk.version`. Must be ≥ 21 because **Error Prone 2.50 requires JDK 21+ to run** — so compilation is always on a modern JDK, emitting older `--release` bytecode. (This is why "compile on the matrix JDK, including 17" is wrong.)
 - **`testsJdkVersion`** → the test-runtime launcher (`javaToolchains.launcherFor`), overridable via `-Ptests.jdk.version`, defaulting to the resolved `jdkVersion`.
 
@@ -55,7 +55,7 @@ _(Override property names are dotted — `jdk.version` / `tests.jdk.version` —
 
 ## 6. Strictness stack
 
-- Versions: Error Prone core **2.50.0**, NullAway **0.13.7**, JSpecify **1.0.0**; `net.ltgt.errorprone` **5.1.0**, `net.ltgt.nullaway` **3.1.0**. The errorprone plugin auto-injects every JDK-16+ flag (`--add-exports/--add-opens`, `-XDcompilePolicy=simple`, `--should-stop=ifError=FLOW`, `-XDaddTypeAnnotationsToSymbol`) — no hand-written `jvmArgs`.
+- Versions: Error Prone core **2.50.0**, NullAway **0.13.7**, JSpecify **1.0.0**; `net.ltgt.errorprone` **5.1.1**, `net.ltgt.nullaway` **3.1.0**. The errorprone plugin auto-injects every JDK-16+ flag (`--add-exports/--add-opens`, `-XDcompilePolicy=simple`, `--should-stop=ifError=FLOW`, `-XDaddTypeAnnotationsToSymbol`) — no hand-written `jvmArgs`.
 - **JSpecify-native NullAway**: `onlyNullMarked = true` + `jspecifyMode` (a `framefork {}` toggle, default on) + `.error()` on `compileJava`, disabled on test/test-fixtures compilation.
 - **Own `@NullMarked` package-info generator**, not the third-party `strict-null-check` plugin: strict-null-check 3.5.0's generation task holds a `Project` field → it **breaks the configuration cache for consumers**. Ours (`GenerateNullMarkedPackageInfoTask`) is `@CacheableTask` with `@InputFiles sourceRoots → @OutputDirectory`, an injected `FileSystemOperations`, no `Project`; it skips packages that already ship a hand-written `package-info.java`; `main` source set only (NullAway is disabled elsewhere).
 - **`checker-qual` + `jsr305` as `compileOnly`**: dependencies whose bytecode carries these annotations (hypersistence-utils → Checker Framework; Micrometer/Guava/Spring → jsr305) force javac to resolve their enums under `acknowledgeRestrictiveAnnotations`; without the annotation lib on the classpath, javac emits `unknown enum constant …` warnings that `-Werror` turns into failures. checker-qual + jsr305 cover the common set. They map to `optional` in the published POM — harmless.
@@ -63,7 +63,7 @@ _(Override property names are dotted — `jdk.version` / `tests.jdk.version` —
 
 ## 7. Conditional Kotlin support
 
-The Kotlin Gradle plugins (`kotlin-gradle-plugin` + `kotlin-serialization`, Kotlin **2.2.21**) are `implementation` deps of the suite, so a consumer module can apply companion plugins like `kotlin("plugin.serialization")` / `kapt` **version-less**. `org.jetbrains.kotlin.jvm` is applied **only when a module has `.kt`/`.kts` sources** under `src/` — detected via a CC-tracked `ValueSource`, so pure-Java modules stay Kotlin-free (no `compileKotlin`, no stdlib). When applied: `jvmTarget = minJavaVersion`, `explicitApi()`, configured with real KGP types (no reflection). No embedded-Kotlin conflict — Gradle 9.6.1 embeds Kotlin 2.3.21 and the added 2.2.21 plugin coexists cleanly.
+The Kotlin Gradle plugins (`kotlin-gradle-plugin` + `kotlin-serialization`, Kotlin **2.4.21**) are `implementation` deps of the suite, so a consumer module can apply companion plugins like `kotlin("plugin.serialization")` / `kapt` **version-less**. `org.jetbrains.kotlin.jvm` is applied **only when a module has `.kt`/`.kts` sources** under `src/` — detected via a CC-tracked `ValueSource`, so pure-Java modules stay Kotlin-free (no `compileKotlin`, no stdlib). When applied: `jvmTarget = minJavaVersion`, `explicitApi()`, `languageVersion` + `apiVersion` **2.2** and `coreLibrariesVersion` **2.2.21**, configured with real KGP types (no reflection). The 2.2 pin keeps the published classes readable by Kotlin 2.2+ users, who could not read the 2.4 metadata the bundled compiler writes by default (a compiler reads metadata at most one minor release ahead); it moves only as a deliberate raise of the libraries' minimum Kotlin. No embedded-Kotlin conflict — Gradle 9.6.1 embeds Kotlin 2.3.21 and the added 2.4.21 plugin coexists cleanly. Gradle's embedded 2.3.21 compiles the suite against that plugin, so the bundled Kotlin cannot go past 2.4.x until Gradle embeds a newer one.
 
 ## 8. Dependency locking (opt-in)
 

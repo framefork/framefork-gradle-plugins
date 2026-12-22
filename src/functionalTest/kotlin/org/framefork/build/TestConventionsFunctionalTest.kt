@@ -14,7 +14,7 @@ class TestConventionsFunctionalTest {
     lateinit var projectDir: File
 
     @Test
-    fun `a JUnit 5 test runs on the JUnit Platform and succeeds`() {
+    fun `a JUnit Jupiter test runs on the JUnit Platform and succeeds`() {
         writeConsumerProject()
         write(
             "modules/foo/src/test/java/foo/GreeterTest.java",

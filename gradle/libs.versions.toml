@@ -1,13 +1,15 @@
 [versions]
 # Pins the suite's own JUnit test dependency. The JUnit version injected into consumer projects lives separately in
 # TestConventions.kt (TestConventionsVersions.JUNIT_BOM) — keep the two on the same release when bumping.
-junit = "5.11.4"
-errorpronePlugin = "5.1.0"
+junit = "6.1.3"
+errorpronePlugin = "5.1.1"
 nullawayPlugin = "3.1.0"
 testLoggerPlugin = "4.0.0"
 # Kotlin Gradle plugin artifacts pinned onto the suite's classpath so consumer modules can apply kotlin("jvm") /
-# kotlin("plugin.serialization") / kotlin("kapt") version-less. Matches the Kotlin version typed-ids compiles against.
-kotlin = "2.2.21"
+# kotlin("plugin.serialization") / kotlin("kapt") version-less. The language, API and stdlib versions consumers compile
+# for are pinned separately, in KotlinConventions.kt (KotlinConventionsVersions). Gradle 9.6.1 embeds Kotlin 2.3.21, which
+# reads the metadata of at most Kotlin 2.4, so the suite cannot compile against a newer plugin than 2.4.x.
+kotlin = "2.4.21"
 
 [libraries]
 junitBom = { module = "org.junit:junit-bom", version.ref = "junit" }

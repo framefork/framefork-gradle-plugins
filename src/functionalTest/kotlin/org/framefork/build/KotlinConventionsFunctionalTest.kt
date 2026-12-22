@@ -8,6 +8,9 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.DataInputStream
 import java.io.File
+import java.io.PrintWriter
+import java.io.StringWriter
+import java.util.spi.ToolProvider
 import java.util.zip.ZipFile
 
 class KotlinConventionsFunctionalTest {
@@ -16,7 +19,7 @@ class KotlinConventionsFunctionalTest {
     lateinit var projectDir: File
 
     @Test
-    fun `a module with Kotlin sources compiles, targets minJavaVersion, and ships Kotlin classes in its jar`() {
+    fun `a module with Kotlin sources compiles, targets minJavaVersion, writes Kotlin 2_2 metadata, and ships Kotlin classes in its jar`() {
         writeConsumerSettings()
         write(
             "modules/kt/build.gradle.kts",
@@ -49,6 +52,12 @@ class KotlinConventionsFunctionalTest {
         val kotlinClass = projectDir.resolve("modules/kt/build/classes/kotlin/main/kt/Greeter.class")
         assertTrue(kotlinClass.isFile, "expected a compiled Kotlin class at $kotlinClass")
         assertEquals(61, classFileMajorVersion(kotlinClass), "compiled Kotlin bytecode must target minJavaVersion (17 => major 61)")
+
+        // The pinned languageVersion 2.2 must reach the class file as Kotlin metadata version 2.2, not the bundled compiler's own.
+        val javap = StringWriter()
+        val javapExit = ToolProvider.findFirst("javap").orElseThrow().run(PrintWriter(javap), PrintWriter(javap), "-v", kotlinClass.absolutePath)
+        assertEquals(0, javapExit, javap.toString())
+        assertTrue(javap.toString().contains("mv=[2,2,0]"), "Kotlin metadata version must be 2.2.0:\n$javap")
 
         val jar = projectDir.resolve("modules/kt/build/libs/kt-1.0.0.jar")
         assertTrue(jar.isFile, "expected a jar at $jar")
