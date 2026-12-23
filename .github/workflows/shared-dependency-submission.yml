@@ -11,10 +11,13 @@ on:
 
 env:
   GRADLE_OPTS: "-Dorg.gradle.console=plain -Dorg.gradle.daemon=false -Dorg.gradle.logging.stacktrace=all"
+  # off: setup-gradle-build does not put the mirror before Maven Central
+  FRAMEFORK_MAVEN_CENTRAL_MIRROR: ${{ vars.FRAMEFORK_MAVEN_CENTRAL_MIRROR }}
 
 jobs:
   dependency-submission:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:

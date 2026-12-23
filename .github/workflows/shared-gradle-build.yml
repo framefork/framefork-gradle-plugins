@@ -23,6 +23,8 @@ on:
 
 env:
   GRADLE_OPTS: "-Dorg.gradle.console=plain -Dorg.gradle.daemon=false -Dorg.gradle.logging.stacktrace=all"
+  # off: setup-gradle-build does not put the mirror before Maven Central
+  FRAMEFORK_MAVEN_CENTRAL_MIRROR: ${{ vars.FRAMEFORK_MAVEN_CENTRAL_MIRROR }}
 
 jobs:
   # The only job that saves the caches; the jobs below restore what it saved. When the parallel jobs downloaded on their own,
@@ -31,6 +33,8 @@ jobs:
   warmup:
     name: Dependency cache
     runs-on: ubuntu-24.04
+    # When the mirror of Maven Central is down or hangs, Gradle waits for it again for every module. The timeouts of this workflow end such a job early.
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -73,6 +77,8 @@ jobs:
     name: JDK ${{ matrix.jdk }}
     needs: warmup
     runs-on: ubuntu-24.04
+    # The slowest library needs about 20 minutes.
+    timeout-minutes: 45
     permissions:
       contents: read
     strategy:
@@ -128,6 +134,7 @@ jobs:
     needs: warmup
     if: inputs.check-lockfiles
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:

@@ -8,11 +8,14 @@ on:
 
 env:
   GRADLE_OPTS: "-Dorg.gradle.console=plain -Dorg.gradle.daemon=false -Dorg.gradle.logging.stacktrace=all"
+  # off: setup-gradle-build does not put the mirror before Maven Central
+  FRAMEFORK_MAVEN_CENTRAL_MIRROR: ${{ vars.FRAMEFORK_MAVEN_CENTRAL_MIRROR }}
 
 jobs:
   gradle:
     name: JDK ${{ matrix.jdk }} / Gradle ${{ matrix.testedGradleVersion || 'embedded' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -86,6 +89,7 @@ jobs:
   maven-repository-actions:
     name: Maven repository actions
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 

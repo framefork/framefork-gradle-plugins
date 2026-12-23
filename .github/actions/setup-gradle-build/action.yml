@@ -1,7 +1,7 @@
 name: Set up Java and Gradle for a framefork build
 description: >-
-  Installs the JDKs, restores one complete cache of the downloaded dependencies and one of the Gradle distribution, and sets up Gradle without its
-  own caching. Run it after actions/checkout.
+  Installs the JDKs, makes Gradle ask a mirror of Maven Central first, restores one complete cache of the downloaded dependencies and one of the
+  Gradle distribution, and sets up Gradle without its own caching. Run it after actions/checkout. Not for a job that builds release artifacts.
 
 inputs:
   java-version:
@@ -35,6 +35,24 @@ runs:
         distribution: temurin
         java-version: ${{ inputs.java-version }}
 
+    # The hash is a part of the keys of the dependency caches. Gradle keeps the metadata of each repository apart, so a cache from before a change here holds
+    # none for a new mirror. With another key it is only a partial hit, and the job that downloads the rest saves it again.
+    # The builds that TestKit starts do not read the init script. The tests can add the mirror to them from the same variable.
+    - name: Ask a mirror of Maven Central first
+      id: central-mirror
+      shell: bash
+      env:
+        # An empty value switches the mirror off. So does FRAMEFORK_MAVEN_CENTRAL_MIRROR=off in the environment of the job: the shared workflows set it from the
+        # configuration variable of that name, because an action cannot read those. RELEASING.md describes both.
+        MIRROR_URL: https://maven-central.storage-download.googleapis.com/maven2/
+      run: |
+        [ "${FRAMEFORK_MAVEN_CENTRAL_MIRROR:-}" != off ] || MIRROR_URL=
+        script="$GITHUB_ACTION_PATH/central-mirror.init.gradle"
+        mkdir -p ~/.gradle/init.d
+        cp "$script" ~/.gradle/init.d/
+        echo "FRAMEFORK_MAVEN_CENTRAL_MIRROR_URL=$MIRROR_URL" >> "$GITHUB_ENV"
+        echo "hash=$({ echo "$MIRROR_URL"; cat "$script"; } | sha256sum | cut -c 1-16)" >> "$GITHUB_OUTPUT"
+
     # GitHub never changes a saved cache, so each kind of job has its own: in a shared one, the job that saves first decides what is in it.
     # A changed key starts from the newest earlier cache. Pull requests read the default branch's caches, and only a job that passed saves one.
     # Gradle's build cache is not here: a build that skips tasks downloads less, and would save an incomplete cache.
@@ -52,7 +70,7 @@ runs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.gradle/caches/modules-2
-        key: gradle-dependencies-${{ inputs.cache-name }}-${{ hashFiles('gradle/libs.versions.toml', '**/*.gradle.kts', '**/*.lockfile') }}
+        key: gradle-dependencies-${{ inputs.cache-name }}-${{ hashFiles('gradle/libs.versions.toml', '**/*.gradle.kts', '**/*.lockfile') }}-${{ steps.central-mirror.outputs.hash }}
         restore-keys: gradle-dependencies-${{ inputs.cache-name }}-
 
     # GitHub finds a cache only by the exact list of its paths, so these have a cache of their own: a job without them still finds the one above.
@@ -61,7 +79,7 @@ runs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ inputs.extra-cache-paths }}
-        key: gradle-dependencies-extra-${{ inputs.cache-name }}-${{ hashFiles('gradle/libs.versions.toml', '**/*.gradle.kts', '**/*.lockfile') }}
+        key: gradle-dependencies-extra-${{ inputs.cache-name }}-${{ hashFiles('gradle/libs.versions.toml', '**/*.gradle.kts', '**/*.lockfile') }}-${{ steps.central-mirror.outputs.hash }}
         restore-keys: gradle-dependencies-extra-${{ inputs.cache-name }}-
 
     - name: Restore the Gradle distribution
@@ -78,7 +96,7 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.gradle/caches/modules-2
-        key: gradle-dependencies-${{ inputs.cache-name }}-${{ hashFiles('gradle/libs.versions.toml', '**/*.gradle.kts', '**/*.lockfile') }}
+        key: gradle-dependencies-${{ inputs.cache-name }}-${{ hashFiles('gradle/libs.versions.toml', '**/*.gradle.kts', '**/*.lockfile') }}-${{ steps.central-mirror.outputs.hash }}
         restore-keys: gradle-dependencies-${{ inputs.cache-name }}-
 
     - name: Restore the extra dependency paths
@@ -86,7 +104,7 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ inputs.extra-cache-paths }}
-        key: gradle-dependencies-extra-${{ inputs.cache-name }}-${{ hashFiles('gradle/libs.versions.toml', '**/*.gradle.kts', '**/*.lockfile') }}
+        key: gradle-dependencies-extra-${{ inputs.cache-name }}-${{ hashFiles('gradle/libs.versions.toml', '**/*.gradle.kts', '**/*.lockfile') }}-${{ steps.central-mirror.outputs.hash }}
         restore-keys: gradle-dependencies-extra-${{ inputs.cache-name }}-
 
     - name: Setup Gradle

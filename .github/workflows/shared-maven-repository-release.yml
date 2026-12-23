@@ -146,12 +146,19 @@ jobs:
         with:
           default-branch: ${{ github.event.repository.default_branch }}
 
-      - name: Set up Java and Gradle
-        uses: $/.github/actions/setup-gradle-build
+      # Not setup-gradle-build: what is released must not contain or be built by files from the mirror of Maven Central, or from the caches, which the
+      # build jobs fill from that mirror. The cached Gradle distribution is left out too, because a job that ran downloaded plugins has saved it.
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
-          cache-name: build
-          save-cache: 'false'
+          distribution: temurin
           java-version: ${{ inputs.java-version }}
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          # external: nothing is restored or saved; the default 'enhanced' loads a proprietary component under Gradle's Terms of Use
+          cache-provider: external
 
       - name: Stage the artifacts
         env:
