@@ -66,6 +66,13 @@ jobs:
           EOF
           ./gradlew --no-configuration-cache --init-script "$RUNNER_TEMP/resolve-all-dependencies.init.gradle.kts" frameforkResolveAllDependencies
 
+      # The lockfile job resolves without the locks, so it also reads the POMs of versions that lose against a locked one. This rewrites the lockfiles only
+      # in this job's checkout. If it fails, the lockfile job repeats it and reports the problem under its own name, and the tests still run.
+      - name: Download what regenerating the lockfiles needs
+        if: inputs.check-lockfiles && steps.setup.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: ./gradlew resolveAndLockAll --write-locks
+
       # Gradle's plugin resolver drops the exception behind "Plugin [id: ...] was not found"; only --debug logs it.
       # An error status, e.g. 429, shows as "Received status code"; a plugin that is not in a repository shows as "No meta-data file or artifact found".
       - name: Show why plugin resolution failed
