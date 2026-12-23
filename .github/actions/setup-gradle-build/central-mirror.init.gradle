@@ -1,0 +1,41 @@
+// Gradle asks a mirror of Maven Central before Maven Central itself, which answers some requests from GitHub's runners with 429.
+// setup-gradle-build installs this script on the runner and sets the variable. Without the variable, or if it is empty, the script does nothing.
+// The script is in Groovy because Kotlin does not compile it on Gradle versions without allowInsecureContinueWhenDisabled.
+def mirrorUrl = System.getenv('FRAMEFORK_MAVEN_CENTRAL_MIRROR_URL')
+
+// Without allowInsecureContinueWhenDisabled, which exists since Gradle 9.3, a mirror that is down fails the build.
+if (!mirrorUrl || org.gradle.util.GradleVersion.current() < org.gradle.util.GradleVersion.version('9.3')) {
+    return
+}
+
+// The Plugin Portal redirects to Maven Central for everything that is not published on the portal itself.
+def centralHosts = ['repo.maven.apache.org', 'plugins.gradle.org']
+
+// Only a build that declares Maven Central or the portal gets the mirror. Gradle uses the portal by default only while pluginManagement declares no repository.
+// The mirror goes right before them, so a repository that the build asks earlier, such as a private one, is still asked earlier.
+def askMirrorBeforeCentral = { RepositoryHandler repositories ->
+    repositories.withType(MavenArtifactRepository).all { repository ->
+        if (!(repository.url?.host in centralHosts)) {
+            return
+        }
+        // Without this, Gradle fails the build at a repository that refuses a request, instead of asking the next one. The mirror needs it below too.
+        repository.allowInsecureContinueWhenDisabled = true
+        if (repositories.findByName('mavenCentralMirror') == null) {
+            def mirror = repositories.maven {
+                name = 'mavenCentralMirror'
+                url = mirrorUrl
+                allowInsecureContinueWhenDisabled = true
+                mavenContent { releasesOnly() }
+                // These plugins come only from maven.framefork.org.
+                content { excludeGroupAndSubgroups('org.framefork.build') }
+            }
+            repositories.remove(mirror)
+            repositories.add(repositories.indexOf(repository), mirror)
+        }
+    }
+}
+
+gradle.beforeSettings { settings ->
+    askMirrorBeforeCentral(settings.pluginManagement.repositories)
+    askMirrorBeforeCentral(settings.dependencyResolutionManagement.repositories)
+}

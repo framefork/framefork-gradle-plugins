@@ -66,7 +66,7 @@ Read the error first. As long as there is no GitHub release for the version, not
 
 | What failed | What to do |
 | --- | --- |
-| Prepare or Build | Fix the cause, push the fix, and start a new run with the same version |
+| Prepare or Build | Fix the cause, push the fix, and start a new run with the same version. If only a download failed, for example with 429, choose "Re-run failed jobs" |
 | Check the access to the Maven repository, or to Maven Central | Fix the secret or the variable that the message names, or the secrets that the caller passes, and choose "Re-run failed jobs" |
 | Sign | Fix the cause, for example the secret, and choose "Re-run failed jobs" |
 | Attest and release, because the tag or the release exists with other contents | Release a new version. The run changed nothing |
@@ -287,3 +287,20 @@ The zip has no attestation from the release workflow. The job "Deploy to Maven C
 ## The other shared workflows
 
 The other `shared-*.yml` workflows hold the build, the dependency submission and the publishing of test results. They work the same way; their inputs are described in the files. A caller has to grant every permission that the jobs of the shared workflow ask for.
+
+### The mirror of Maven Central
+
+The build and the dependency submission ask [Google's public mirror](https://storage-download.googleapis.com/maven-central/index.html) before Maven Central, because Maven Central answers some requests from GitHub's runners with 429. Google does not support the mirror officially.
+
+- **The mirror comes right before Maven Central or the Plugin Portal,** whichever the settings of the build declare first. A build that declares neither in its settings does not use the mirror. The same is true for repositories declared in `build.gradle.kts`, and for a Gradle version older than 9.3.
+- **A private repository has to come before Maven Central.** A `content` filter on Maven Central does not apply to the mirror. `exclusiveContent` does.
+- **If the mirror refuses a request or is down, Gradle asks Maven Central.** If it serves the POM of a module but not the jar, the build fails, because Gradle takes both from the same repository. Run the job again.
+- **The release workflows use neither the mirror nor the caches.** They download everything from Maven Central, so a 429 can fail the job Build. Nothing is public then: choose "Re-run failed jobs".
+
+To switch the mirror off without a release, set the [configuration variable](https://docs.github.com/en/actions/reference/workflows-and-actions/variables) `FRAMEFORK_MAVEN_CENTRAL_MIRROR` of the organization or of one repository to `off`. Any other value leaves the mirror on.
+
+- New workflow runs read it. A job that is already running does not.
+- **Pull requests from forks keep the mirror.** GitHub [does not pass configuration variables to them](https://github.com/orgs/community/discussions/44322).
+- A workflow that uses `setup-gradle-build` directly has to set the environment variable itself: `FRAMEFORK_MAVEN_CENTRAL_MIRROR: ${{ vars.FRAMEFORK_MAVEN_CENTRAL_MIRROR }}` under `env`.
+
+To switch it off for forks too, set `MIRROR_URL` in [`setup-gradle-build`](.github/actions/setup-gradle-build/action.yml) to an empty value, release this repository, and upgrade the libraries.
