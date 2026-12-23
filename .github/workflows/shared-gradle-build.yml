@@ -27,7 +27,7 @@ env:
   FRAMEFORK_MAVEN_CENTRAL_MIRROR: ${{ vars.FRAMEFORK_MAVEN_CENTRAL_MIRROR }}
 
 jobs:
-  # The only job that saves the caches; the jobs below restore what it saved. When the parallel jobs downloaded on their own,
+  # The only job that saves the caches, except that of extra-cache-paths; the jobs below restore what it saved. When the parallel jobs downloaded on their own,
   # the first run after a cache miss sent each request to Maven Central once per job at the same time, and Maven Central answered some with 429.
   # Its check is "<job of the caller> / Dependency cache"; the checks of the jobs below keep their names.
   warmup:
@@ -45,8 +45,7 @@ jobs:
         uses: $/.github/actions/setup-gradle-build
         with:
           cache-name: build
-          # Saved only when this job downloads into them: a path that only the tests fill, e.g. a TestKit Gradle home, stays empty here and is never cached.
-          extra-cache-paths: ${{ inputs.extra-cache-paths }}
+          # No extra-cache-paths: only the tests fill them. This job would save them without what the tests need, and nothing replaces a saved cache.
           java-version: ${{ inputs.build-jdk }}
 
       # The key hashes the build files, so a cache of exactly this key already holds everything they declare.

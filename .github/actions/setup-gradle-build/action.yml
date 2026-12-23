@@ -11,11 +11,13 @@ inputs:
     description: The kind of job. Jobs that download the same dependencies share a name, and through it a cache.
     required: true
   extra-cache-paths:
-    description: More paths with downloaded dependencies, one per line, e.g. the modules-2 directory of a TestKit Gradle home.
+    description: >-
+      More paths with downloaded dependencies, one per line, e.g. the modules-2 directory of a TestKit Gradle home. Pass them only in the jobs that fill them:
+      a job that passed saves them, whatever save-cache says.
     required: false
     default: ''
   save-cache:
-    description: Whether a job that passed saves the caches. With 'false' it only restores them.
+    description: Whether a job that passed saves the caches of the Gradle distribution and of the dependencies. With 'false' it only restores them.
     required: false
     default: 'true'
 
@@ -74,8 +76,9 @@ runs:
         restore-keys: gradle-dependencies-${{ inputs.cache-name }}-
 
     # GitHub finds a cache only by the exact list of its paths, so these have a cache of their own: a job without them still finds the one above.
+    # Of parallel jobs with the same key, the first to finish saves, and the others only log that the key is taken.
     - name: Cache the extra dependency paths
-      if: inputs.save-cache == 'true' && inputs.extra-cache-paths != ''
+      if: inputs.extra-cache-paths != ''
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ inputs.extra-cache-paths }}
@@ -98,14 +101,6 @@ runs:
         path: ~/.gradle/caches/modules-2
         key: gradle-dependencies-${{ inputs.cache-name }}-${{ hashFiles('gradle/libs.versions.toml', '**/*.gradle.kts', '**/*.lockfile') }}-${{ steps.central-mirror.outputs.hash }}
         restore-keys: gradle-dependencies-${{ inputs.cache-name }}-
-
-    - name: Restore the extra dependency paths
-      if: inputs.save-cache != 'true' && inputs.extra-cache-paths != ''
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ${{ inputs.extra-cache-paths }}
-        key: gradle-dependencies-extra-${{ inputs.cache-name }}-${{ hashFiles('gradle/libs.versions.toml', '**/*.gradle.kts', '**/*.lockfile') }}-${{ steps.central-mirror.outputs.hash }}
-        restore-keys: gradle-dependencies-extra-${{ inputs.cache-name }}-
 
     - name: Setup Gradle
       uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
